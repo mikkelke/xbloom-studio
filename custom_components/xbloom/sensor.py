@@ -1,16 +1,18 @@
 """xBloom Studio sensor platform — BLE-only.
 
-Two sensors backed by notifications streamed from the machine during a brew
+Sensors backed by notifications streamed from the machine during a brew
 (see `ble_entities` for the full implementation):
 
   * `sensor.xbloom_studio_brew_status` — `idle | grinding | brewing | done`
   * `sensor.xbloom_studio_scale_weight` — live grams during a pour
+  * `sensor.xbloom_studio_water_dispensed` — millilitres poured so far
 """
 from .ble_entities import (
     XBloomBrewStatusBleSensor,
     XBloomLastUpdatedSensor,
     XBloomMachineStatusBleSensor,
     XBloomScaleWeightBleSensor,
+    XBloomWaterDispensedBleSensor,
 )
 from .reading_sensors import READING_SENSORS
 from .coffee_lab.entities import entities_for as coffee_lab_entities
@@ -23,6 +25,7 @@ async def async_setup_entry(hass, entry, async_add_entities) -> None:
         XBloomBrewStatusBleSensor(entry),
         XBloomMachineStatusBleSensor(entry),
         XBloomScaleWeightBleSensor(entry),
+        XBloomWaterDispensedBleSensor(entry),
         XBloomLastUpdatedSensor(entry),
         *[cls(entry) for cls in READING_SENSORS],
     ])

@@ -560,6 +560,9 @@
       "scale_weight": {
         "name": "Scale Weight"
       },
+      "water_dispensed": {
+        "name": "Water Dispensed"
+      },
       "coffee_lab_remaining": {
         "name": "Coffee left"
       },

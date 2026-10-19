@@ -33,7 +33,7 @@ from homeassistant.components.sensor import (
     SensorEntity,
     SensorStateClass,
 )
-from homeassistant.const import UnitOfMass
+from homeassistant.const import UnitOfMass, UnitOfVolume
 from homeassistant.core import callback
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
@@ -180,6 +180,7 @@ CMD_BLOOM            = 40510
 CMD_BREW_END         = 40511
 CMD_ENJOY            = 40512
 CMD_BYPASS           = 40520  # RD_BYPASS — bypass/dilution pour
+CMD_WATER_VOLUME     = 40523  # RD_WATER_VOLUME — water dispensed so far
 
 # The machine's fault vocabulary (cmd -> status, event type) lives in
 # spec.FAULTS, the portable single source of truth.
@@ -551,6 +552,50 @@ class XBloomScaleWeightBleSensor(RestoreSensor, SensorEntity):
         def _on_event(decoded: dict) -> None:
             if decoded.get("cmd") in (CMD_WEIGHT_2, CMD_WEIGHT_ALT) and "weight_g" in decoded:
                 self._attr_native_value = decoded["weight_g"]
+                self.async_write_ha_state()
+
+        self.async_on_remove(
+            async_dispatcher_connect(
+                self.hass, signal_event(self._entry.entry_id), _on_event
+            )
+        )
+
+
+# --------------------------------------------------------------------- #
+# sensor.xbloom_studio_water_dispensed                                  #
+# --------------------------------------------------------------------- #
+class XBloomWaterDispensedBleSensor(SensorEntity):
+    """Water the machine has measured out so far, in millilitres.
+
+    Follows the machine's own reading while connected and keeps the last one
+    until the next arrives. Not restored across restarts.
+    """
+
+    _attr_has_entity_name = True
+    _attr_translation_key = "water_dispensed"
+    _attr_unique_id = "xbloom_water_dispensed"
+    _attr_icon = "mdi:water"
+    _attr_device_class = SensorDeviceClass.VOLUME
+    _attr_native_unit_of_measurement = UnitOfVolume.MILLILITERS
+    _attr_suggested_display_precision = 1
+    _attr_should_poll = False
+
+    def __init__(self, entry) -> None:
+        self._entry = entry
+        self._attr_native_value: float | None = None
+
+    @property
+    def device_info(self) -> DeviceInfo:
+        return _device_info(self._entry.entry_id)
+
+    async def async_added_to_hass(self) -> None:
+        await super().async_added_to_hass()
+
+        @callback
+        def _on_event(decoded: dict) -> None:
+            if decoded.get("cmd") == CMD_WATER_VOLUME and "water_ml" in decoded:
+                # The machine reports millilitres multiplied by 1000.
+                self._attr_native_value = round(decoded["water_ml"] / 1000, 1)
                 self.async_write_ha_state()
 
         self.async_on_remove(

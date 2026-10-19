@@ -560,6 +560,9 @@
       "scale_weight": {
         "name": "وزن الميزان"
       },
+      "water_dispensed": {
+        "name": "الماء المصبوب"
+      },
       "coffee_lab_remaining": {
         "name": "المتبقي من القهوة"
       },
