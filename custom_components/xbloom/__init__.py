@@ -351,6 +351,22 @@ def remember_address(hass: HomeAssistant, entry: ConfigEntry, address: str) -> N
     )
 
 
+def with_first_pour_temperature(recipe: dict, temperature: float) -> dict:
+    """`recipe` with its first pour at `temperature` and every other pour moved by
+    the same amount, so a cooler last pour stays cooler. Clamped to 40-98 C."""
+    pours = recipe.get("pours") or []
+    if not pours:
+        return recipe
+    shift = temperature - float(pours[0].get("temperature_c") or 93.0)
+    return {
+        **recipe,
+        "pours": [
+            {**pour, "temperature_c": round(min(98.0, max(40.0, float(pour.get("temperature_c") or 93.0) + shift)), 1)}
+            for pour in pours
+        ],
+    }
+
+
 async def async_setup_entry(hass: HomeAssistant, entry: XBloomConfigEntry) -> bool:
     """Set up xBloom Studio from a config entry."""
     session = async_get_clientsession(hass)
@@ -600,6 +616,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: XBloomConfigEntry) -> bo
                 "%s: customizer overrides dose=%s ratio=%s grind=%s",
                 log_label, _ovr_dose, _ovr_ratio, _ovr_grind,
             )
+        if data.get("temperature") is not None:
+            recipe = with_first_pour_temperature(recipe, float(data["temperature"]))
+            _LOGGER.info("%s: temperature override %s", log_label, data["temperature"])
         return recipe, recipe_name, saved
 
     async def _prepare_picks(data: dict) -> dict | None:
@@ -1839,6 +1858,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: XBloomConfigEntry) -> bo
             vol.Optional("dose"): vol.Coerce(float),
             vol.Optional("ratio"): vol.Coerce(float),
             vol.Optional("grind_size"): vol.Coerce(int),
+            vol.Optional("temperature"): vol.All(vol.Coerce(float), vol.Range(min=40, max=98)),
             # Coffee Lab: the bag this brew's coffee comes from, or none.
             vol.Optional("bean_id"): str,
             vol.Optional("unattributed"): bool,

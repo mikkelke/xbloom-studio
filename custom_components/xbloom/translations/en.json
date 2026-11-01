@@ -1005,6 +1005,10 @@
           "name": "Grind size override",
           "description": "One-off grind size for this brew only (1–80, lower is finer). Leave blank to use the recipe's own grind size."
         },
+        "temperature": {
+          "name": "Temperature override",
+          "description": "One-off temperature of the first pour for this brew only (40–98 °C); the other pours move by the same amount. Leave blank to use the recipe's own temperatures."
+        },
         "bean_id": {
           "name": "Bag",
           "description": "Coffee Lab only: the id of the bag this brew's coffee comes from. Leave blank to use the selected bag."
