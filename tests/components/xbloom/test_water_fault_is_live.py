@@ -184,7 +184,10 @@ async def test_invalid_or_unrelated_frames_cannot_create_or_replace_a_water_read
 
 
 @pytest.mark.asyncio
-async def test_repeated_observation_keeps_timestamp_until_value_source_or_connection_changes():
+@pytest.mark.parametrize("stop_event", [
+    "xbloom_connect_stopped", "xbloom_connect_auto_stopped", "xbloom_connect_failed",
+])
+async def test_repeated_observation_keeps_timestamp_until_value_source_or_connection_changes(stop_event):
     sensor, on_event, _lifecycle, bus = await _sensor()
     low = {"cmd": NOTIFY_MACHINE_INFO, "water_enough": 0}
     reconnected_at = _LATER + timedelta(seconds=30)
@@ -200,7 +203,7 @@ async def test_repeated_observation_keeps_timestamp_until_value_source_or_connec
         sensor.async_write_ha_state.assert_called_once()
 
         clock.return_value = reconnected_at
-        bus["xbloom_connect_stopped"](MagicMock(data={"reason": "user"}))
+        bus[stop_event](MagicMock())
         _assert_reading(sensor, low=True, read_at=_LATER, cmd=CMD_NO_WATER)
         on_event({"cmd": CMD_NO_WATER})
         _assert_reading(sensor, low=True, read_at=_LATER, cmd=CMD_NO_WATER)
@@ -209,13 +212,13 @@ async def test_repeated_observation_keeps_timestamp_until_value_source_or_connec
 
 
 @pytest.mark.asyncio
-async def test_brew_lifecycle_does_not_fabricate_a_water_recovery():
+@pytest.mark.parametrize("phase", ["started", "ended"])
+async def test_brew_lifecycle_does_not_fabricate_a_water_recovery(phase):
     sensor, on_event, on_lifecycle, _bus = await _sensor()
     with patch("custom_components.xbloom.ble_entities.dt_util.utcnow", return_value=_READ_AT) as clock:
         on_event({"cmd": CMD_NO_WATER, "water_enough": 0})
         clock.return_value = _LATER
-        on_lifecycle("ended")
-        on_lifecycle("started")
+        on_lifecycle(phase)
 
     assert sensor._attr_native_value == "ok"
     _assert_reading(sensor, low=True, read_at=_READ_AT, cmd=CMD_NO_WATER)
