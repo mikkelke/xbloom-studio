@@ -4,6 +4,7 @@ The machine streams how much water it has dispensed (notification 40523)
 alongside the scale weight, as a float holding millilitres multiplied by 1000.
 The sensor publishes plain millilitres.
 """
+import struct
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -14,6 +15,9 @@ from custom_components.xbloom.ble_entities import (
     signal_event,
 )
 from homeassistant.const import UnitOfVolume
+from xbloom.ble import decode_notification
+
+from .test_ble_decode import _notification_frame
 
 CMD_WATER_VOLUME = 40523
 
@@ -42,7 +46,7 @@ async def _sensor():
 @pytest.mark.asyncio
 async def test_the_reading_is_published_in_millilitres():
     sensor, on_event = await _sensor()
-    on_event({"cmd": CMD_WATER_VOLUME, "water_ml": 54300.0})
+    on_event(decode_notification(_notification_frame(CMD_WATER_VOLUME, struct.pack("<f", 54300.0))))
     assert sensor._attr_native_value == 54.3
     sensor.async_write_ha_state.assert_called_once()
 
@@ -50,8 +54,8 @@ async def test_the_reading_is_published_in_millilitres():
 @pytest.mark.asyncio
 async def test_a_finished_recipe_ends_on_its_total():
     sensor, on_event = await _sensor()
-    for raw in (0.0, 45000.0, 125000.0, 190000.0, 255000.0):
-        on_event({"cmd": CMD_WATER_VOLUME, "water_ml": raw})
+    for ml in (0.0, 45.0, 125.0, 190.0, 255.0):
+        on_event({"cmd": CMD_WATER_VOLUME, "water_ml": ml})
     assert sensor._attr_native_value == 255.0
     assert sensor.async_write_ha_state.call_count == 5
 
@@ -59,7 +63,7 @@ async def test_a_finished_recipe_ends_on_its_total():
 @pytest.mark.asyncio
 async def test_the_value_is_rounded_to_a_tenth():
     sensor, on_event = await _sensor()
-    on_event({"cmd": CMD_WATER_VOLUME, "water_ml": 54349.9})
+    on_event(decode_notification(_notification_frame(CMD_WATER_VOLUME, struct.pack("<f", 54349.9))))
     assert sensor._attr_native_value == 54.3
 
 
@@ -75,7 +79,7 @@ async def test_other_notifications_leave_it_alone():
     sensor, on_event = await _sensor()
     on_event({"cmd": 20501, "weight_g": 12.5})
     on_event({"cmd": CMD_WATER_VOLUME})
-    on_event({"water_ml": 54300.0})
+    on_event({"water_ml": 54.3})
     assert sensor._attr_native_value is None
     sensor.async_write_ha_state.assert_not_called()
 

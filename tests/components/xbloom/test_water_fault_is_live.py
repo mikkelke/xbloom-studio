@@ -22,21 +22,23 @@ import pytest
 
 from custom_components.xbloom.ble_entities import (
     WATER_STATUS,
+    XBloomLastUpdatedSensor,
     XBloomMachineStatusBleSensor,
     signal_brew_lifecycle,
     signal_event,
 )
 from xbloom import spec
+from xbloom.ble import NOTIFY_MACHINE_INFO
 
 _CMD_BY_STATUS = {status: cmd for cmd, (status, _event) in spec.FAULTS.items()}
 CMD_NO_WATER = _CMD_BY_STATUS["no_water"]
 CMD_NO_BEANS = _CMD_BY_STATUS["no_beans"]
 
 
-async def _sensor():
+async def _sensor(sensor_class=XBloomMachineStatusBleSensor):
     entry = MagicMock()
     entry.entry_id = "test_entry"
-    sensor = XBloomMachineStatusBleSensor(entry)
+    sensor = sensor_class(entry)
     sensor.async_get_last_sensor_data = AsyncMock(return_value=None)
 
     bus: dict[str, callable] = {}
@@ -60,7 +62,7 @@ async def _sensor():
     return (
         sensor,
         sig[signal_event("test_entry")],
-        sig[signal_brew_lifecycle("test_entry")],
+        sig.get(signal_brew_lifecycle("test_entry")),
         bus,
     )
 
@@ -68,7 +70,7 @@ async def _sensor():
 @pytest.mark.asyncio
 async def test_a_water_fault_does_not_outlive_the_brew_that_reported_it():
     sensor, on_event, on_lifecycle, _bus = await _sensor()
-    on_event({"cmd": CMD_NO_WATER})
+    on_event({"cmd": CMD_NO_WATER, "water_enough": 0})
     assert sensor._attr_native_value == WATER_STATUS
 
     on_lifecycle("ended")
@@ -79,7 +81,7 @@ async def test_a_water_fault_does_not_outlive_the_brew_that_reported_it():
 async def test_a_water_fault_clears_when_the_link_is_released_by_hand():
     """Turning Connect off stops the readings just as surely as a brew ending."""
     sensor, on_event, _lifecycle, bus = await _sensor()
-    on_event({"cmd": CMD_NO_WATER})
+    on_event({"cmd": CMD_NO_WATER, "water_enough": 0})
     bus["xbloom_connect_stopped"](MagicMock(data={"reason": "user"}))
     assert sensor._attr_native_value == "ok"
 
@@ -88,10 +90,53 @@ async def test_a_water_fault_clears_when_the_link_is_released_by_hand():
 async def test_an_empty_tank_says_so_again_on_the_next_reading():
     """Clearing is not a claim there is water — only that we stopped looking."""
     sensor, on_event, on_lifecycle, _bus = await _sensor()
-    on_event({"cmd": CMD_NO_WATER})
+    on_event({"cmd": CMD_NO_WATER, "water_enough": 0})
     on_lifecycle("ended")
-    on_event({"water_enough": 0})
+    on_event({"cmd": NOTIFY_MACHINE_INFO, "water_enough": 0})
     assert sensor._attr_native_value == WATER_STATUS
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("clear_cmd", [CMD_NO_WATER, NOTIFY_MACHINE_INFO])
+async def test_a_fresh_water_threshold_clears_the_water_fault(clear_cmd):
+    sensor, on_event, _lifecycle, _bus = await _sensor()
+    on_event({"cmd": CMD_NO_WATER, "water_enough": 0})
+    on_event({"cmd": clear_cmd, "water_enough": 1})
+    assert sensor._attr_native_value == "ok"
+
+
+@pytest.mark.asyncio
+async def test_missing_or_invalid_water_values_leave_the_status_alone():
+    sensor, on_event, _lifecycle, _bus = await _sensor()
+    on_event({"cmd": CMD_NO_WATER})
+    assert sensor._attr_native_value == "ok"
+    on_event({"cmd": CMD_NO_WATER, "water_enough": 0})
+    on_event({"cmd": CMD_NO_WATER, "water_enough": 2})
+    on_event({"cmd": CMD_NO_WATER})
+    assert sensor._attr_native_value == WATER_STATUS
+
+
+@pytest.mark.asyncio
+async def test_water_frames_do_not_override_another_fault():
+    sensor, on_event, _lifecycle, _bus = await _sensor()
+    on_event({"cmd": CMD_NO_BEANS})
+    for cmd in (CMD_NO_WATER, NOTIFY_MACHINE_INFO):
+        for water_enough in (0, 1):
+            on_event({"cmd": cmd, "water_enough": water_enough})
+            assert sensor._attr_native_value == "no_beans"
+
+
+@pytest.mark.asyncio
+async def test_threshold_notification_does_not_update_the_machine_info_timestamp():
+    sensor, on_event, _lifecycle, _bus = await _sensor(XBloomLastUpdatedSensor)
+    on_event({"cmd": CMD_NO_WATER, "water_enough": 0})
+    on_event({"cmd": CMD_NO_WATER, "water_enough": 1})
+    assert sensor._attr_native_value is None
+    sensor.async_write_ha_state.assert_not_called()
+
+    on_event({"cmd": NOTIFY_MACHINE_INFO, "water_enough": 1})
+    assert sensor._attr_native_value is not None
+    sensor.async_write_ha_state.assert_called_once()
 
 
 @pytest.mark.asyncio

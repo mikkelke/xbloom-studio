@@ -801,6 +801,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: XBloomConfigEntry) -> bo
             CMD_GRINDER_START,
             CMD_GRINDER_STOP,
             CMD_MACHINE_ACTIVITY,
+            notification_fault,
             signal_brew_lifecycle,
             signal_event,
         )
@@ -933,7 +934,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: XBloomConfigEntry) -> bo
 
         async def _observe(decoded: dict) -> None:
             """What this brew learns from a frame: its pours, its end, a fault."""
-            fault = spec.FAULTS.get(decoded.get("cmd"))
+            fault = notification_fault(decoded)
             if fault and fault[0] in BREW_STOPPING_FAULTS:
                 stopped_by.setdefault("status", fault[0])
                 fault_stopped.set()

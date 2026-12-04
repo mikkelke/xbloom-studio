@@ -41,6 +41,7 @@ from homeassistant.util import dt as dt_util
 
 from .const import DOMAIN
 from xbloom import spec
+from xbloom.ble import NOTIFY_LACK_OF_WATER, NOTIFY_MACHINE_INFO
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -185,11 +186,9 @@ CMD_WATER_VOLUME     = 40523  # RD_WATER_VOLUME — water dispensed so far
 # The machine's fault vocabulary (cmd -> status, event type) lives in
 # spec.FAULTS, the portable single source of truth.
 
-# Water is the one fault the machine also reports continuously, through the
-# MachineInfo heartbeat's `water_enough`. Both describe one condition, so the
-# heartbeat is what re-arms the fault event; resolved out of spec rather than
-# restated beside it.
-WATER_STATUS = "no_water"
+# Both MachineInfo and RD_ErrorLackOfWater carry the water threshold. The
+# latter's payload can report recovery even though its name describes a fault.
+WATER_STATUS, WATER_FAULT_EVENT = spec.FAULTS[NOTIFY_LACK_OF_WATER]
 MACHINE_OK = spec.MACHINE_OK
 
 # Faults that end the brew rather than interrupt it. Only what has been seen on
@@ -202,9 +201,22 @@ MACHINE_OK = spec.MACHINE_OK
 # Nothing is known about the other two, so they are left alone.
 BREW_STOPPING_FAULTS = {"no_beans"}
 FAULT_EVENTS = {event for (_status, event) in spec.FAULTS.values()}
-WATER_FAULT_EVENT = next(
-    event for (status, event) in spec.FAULTS.values() if status == WATER_STATUS
-)
+
+
+def _water_enough(decoded: dict) -> int | None:
+    if decoded.get("cmd") in (NOTIFY_MACHINE_INFO, NOTIFY_LACK_OF_WATER):
+        value = decoded.get("water_enough")
+        if value in (0, 1):
+            return value
+    return None
+
+
+def notification_fault(decoded: dict) -> tuple[str, str] | None:
+    """Return the status and event type of an asserted fault notification."""
+    cmd = decoded.get("cmd")
+    if cmd == NOTIFY_LACK_OF_WATER and _water_enough(decoded) != 0:
+        return None
+    return spec.FAULTS.get(cmd)
 
 # Machine activity values (cmd 8023 payload as LE uint32)
 # These reflect the machine's overall state, NOT individual steps.
@@ -345,7 +357,7 @@ class XBloomBrewStatusBleSensor(RestoreSensor, SensorEntity):
                     new_state = "grinding"
             elif cmd == CMD_GRINDER_START:
                 new_state = "grinding"
-            elif (fault := spec.FAULTS.get(cmd)) and fault[0] in BREW_STOPPING_FAULTS:
+            elif (fault := notification_fault(decoded)) and fault[0] in BREW_STOPPING_FAULTS:
                 # The machine has given up on this brew, so none is in
                 # progress any more.
                 if self._attr_native_value in ("grinding", "brewing"):
@@ -414,8 +426,8 @@ class XBloomMachineStatusBleSensor(RestoreSensor, SensorEntity):
     """Latest machine fault/condition — mirrors what the machine shows on its
     screen, so its state can be queried or announced without reading it there.
 
-    Driven by the discrete fault notifications (RD_Error*) in spec.FAULTS. Stays
-    at the reported fault until a new brew starts, which clears it back to "ok".
+    Discrete faults stay visible until a new brew starts. The water warning also
+    clears on a fresh above-threshold reading or when the observation ends.
     """
 
     _attr_has_entity_name = True
@@ -452,25 +464,26 @@ class XBloomMachineStatusBleSensor(RestoreSensor, SensorEntity):
 
         @callback
         def _on_event(decoded: dict) -> None:
-            # MachineInfo (40521) heartbeat — continuous water status + extras.
-            if "water_enough" in decoded:
-                attrs = dict(self._attr_extra_state_attributes or {})
-                if "system_status" in decoded:
-                    attrs["system_status"] = decoded["system_status"]
-                if "voltage" in decoded:
-                    attrs["voltage"] = decoded["voltage"]
-                self._attr_extra_state_attributes = attrs
-                # Self-clearing water status: only toggles ok <-> no_water so it
-                # never clobbers a distinct active fault (e.g. no_beans).
-                if decoded["water_enough"] == 0 and self._attr_native_value == "ok":
+            cmd = decoded.get("cmd")
+            if cmd in (NOTIFY_MACHINE_INFO, NOTIFY_LACK_OF_WATER):
+                previous = self._attr_native_value
+                water_enough = _water_enough(decoded)
+                # Toggle only the water fault, leaving other faults visible.
+                if water_enough == 0 and previous == MACHINE_OK:
                     self._attr_native_value = WATER_STATUS
-                elif decoded["water_enough"] == 1 and self._attr_native_value == WATER_STATUS:
-                    self._attr_native_value = "ok"
-                self.async_write_ha_state()
+                elif water_enough == 1 and previous == WATER_STATUS:
+                    self._attr_native_value = MACHINE_OK
+                if cmd == NOTIFY_MACHINE_INFO and "water_enough" in decoded:
+                    self._attr_extra_state_attributes.update({
+                        key: decoded[key] for key in ("system_status", "voltage") if key in decoded
+                    })
+                    self.async_write_ha_state()
+                elif self._attr_native_value != previous:
+                    self.async_write_ha_state()
                 return
 
             # Discrete fault notifications (RD_Error*).
-            fault = spec.FAULTS.get(decoded.get("cmd"))
+            fault = notification_fault(decoded)
             if fault is None:
                 return
             status = fault[0]
@@ -594,8 +607,7 @@ class XBloomWaterDispensedBleSensor(SensorEntity):
         @callback
         def _on_event(decoded: dict) -> None:
             if decoded.get("cmd") == CMD_WATER_VOLUME and "water_ml" in decoded:
-                # The machine reports millilitres multiplied by 1000.
-                self._attr_native_value = round(decoded["water_ml"] / 1000, 1)
+                self._attr_native_value = decoded["water_ml"]
                 self.async_write_ha_state()
 
         self.async_on_remove(
@@ -641,9 +653,7 @@ class XBloomLastUpdatedSensor(RestoreSensor, SensorEntity):
 
         @callback
         def _on_event(decoded: dict) -> None:
-            # "water_enough" appears only in the RD_MachineInfo heartbeat decode
-            # — a reliable marker that we just synced machine status.
-            if "water_enough" in decoded:
+            if decoded.get("cmd") == NOTIFY_MACHINE_INFO and "water_enough" in decoded:
                 self._attr_native_value = dt_util.utcnow()
                 self.async_write_ha_state()
 
@@ -720,8 +730,11 @@ class XBloomBrewEventBleEntity(EventEntity):
             cmd = decoded.get("cmd")
 
             # Water again: the condition is over, so the next dry tank is news.
-            if decoded.get("water_enough") == 1:
+            water_enough = _water_enough(decoded)
+            if water_enough == 1:
                 self._active_faults.discard(WATER_FAULT_EVENT)
+            if cmd == NOTIFY_LACK_OF_WATER and notification_fault(decoded) is None:
+                return
 
             # Fire granular event if applicable
             granular = self._CMD_TO_GRANULAR.get(cmd)

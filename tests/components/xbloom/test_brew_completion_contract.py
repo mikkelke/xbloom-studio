@@ -394,7 +394,7 @@ async def test_a_water_fault_does_not_end_the_brew():
         handlers = await _setup_and_get_handlers(hass, entry)
         await handlers["start_brew"](MagicMock(data={}))
         await asyncio.sleep(0)
-        await _FakeBle.instances[0].on_event({"cmd": CMD_NO_WATER})
+        await _FakeBle.instances[0].on_event({"cmd": CMD_NO_WATER, "water_enough": 0})
         await asyncio.wait_for(entry.tasks[0], timeout=2.0)
 
     assert _fired(hass, "xbloom_brew_failed") == []
