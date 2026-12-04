@@ -97,6 +97,31 @@ async def test_select_updates_current_option() -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("cmd", [40521, 8015])
+async def test_machine_settings_reports_update_selects_without_sending_commands(cmd) -> None:
+    report = {"cmd": cmd, "water_source": "tap", "temp_unit": "f", "weight_unit": "oz"}
+    entities = [
+        _make(cls) for cls in (XBloomWaterSourceSelect, XBloomTempUnitSelect, XBloomWeightUnitSelect)
+    ]
+    handlers = []
+
+    with patch(
+        "custom_components.xbloom.select.async_dispatcher_connect",
+        side_effect=lambda _h, _s, callback: handlers.append(callback),
+    ):
+        for entity in entities:
+            entity.async_get_last_state = AsyncMock(return_value=None)
+            await entity.async_added_to_hass()
+
+    for handler in handlers:
+        handler(report)
+
+    assert [entity.current_option for entity in entities] == ["tap", "f", "oz"]
+    for entity in entities:
+        entity.hass.services.async_call.assert_not_called()
+
+
+@pytest.mark.asyncio
 async def test_out_of_range_option_is_refused() -> None:
     """A bad option must not reach the machine — and must not be recorded."""
     entity = _make(XBloomTempUnitSelect)

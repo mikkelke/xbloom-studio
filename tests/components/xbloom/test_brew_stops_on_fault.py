@@ -104,7 +104,7 @@ async def test_a_water_fault_leaves_the_brew_running():
         {"cmd": CMD_GRINDER_START},
         {"cmd": CMD_GRINDER_STOP},
         {"cmd": 40510, "pour_index": 0},
-        {"cmd": CMD_NO_WATER},
+        {"cmd": CMD_NO_WATER, "water_enough": 0},
     )
     assert sensor._attr_native_value == "brewing"
 

@@ -9,8 +9,8 @@ same dry tank three times — over about seventy seconds — while
 So the event entity fires a fault on the edge into it, and stays quiet while it
 holds. The sensor beside it already works this way; this makes the two agree.
 
-Water re-arms itself from the MachineInfo heartbeat (`water_enough`), which is
-the same self-clearing signal the sensor uses. The rest re-arm when a new brew
+Water re-arms itself from the same `water_enough` readings the sensor uses.
+The rest re-arm when a new brew
 starts, which is also when the sensor drops back to `ok`.
 """
 import contextlib
@@ -26,6 +26,7 @@ from custom_components.xbloom.ble_entities import (
     signal_event,
 )
 from xbloom import spec
+from xbloom.ble import NOTIFY_MACHINE_INFO
 
 _CMD_BY_STATUS = {status: cmd for cmd, (status, _event) in spec.FAULTS.items()}
 CMD_NO_WATER = _CMD_BY_STATUS["no_water"]
@@ -71,35 +72,51 @@ def fired(entity, event_type=None):
 async def test_a_fault_that_keeps_being_reported_is_announced_once():
     """One dry tank, three frames, three announcements."""
     async with _entity() as (ent, on_event, _lifecycle):
-        on_event({"cmd": CMD_NO_WATER})
-        on_event({"cmd": CMD_NO_WATER})
-        on_event({"cmd": CMD_NO_WATER})
+        on_event({"cmd": CMD_NO_WATER, "water_enough": 0})
+        on_event({"cmd": CMD_NO_WATER, "water_enough": 0})
+        on_event({"cmd": CMD_NO_WATER, "water_enough": 0})
         assert fired(ent, EVENT_NO_WATER) == [EVENT_NO_WATER]
 
 
 @pytest.mark.asyncio
 async def test_the_edge_into_a_fault_is_still_announced():
     async with _entity() as (ent, on_event, _lifecycle):
-        on_event({"cmd": CMD_NO_WATER})
+        on_event({"cmd": CMD_NO_WATER, "water_enough": 0})
         assert fired(ent, EVENT_NO_WATER) == [EVENT_NO_WATER]
 
 
 @pytest.mark.asyncio
-async def test_water_re_arms_when_the_machine_reports_water_again():
+@pytest.mark.parametrize("clear_cmd", [CMD_NO_WATER, NOTIFY_MACHINE_INFO])
+async def test_water_re_arms_when_the_machine_reports_water_again(clear_cmd):
     """Refill, run dry again, and the second tank is real news."""
     async with _entity() as (ent, on_event, _lifecycle):
-        on_event({"cmd": CMD_NO_WATER})
-        on_event({"water_enough": 1})
-        on_event({"cmd": CMD_NO_WATER})
+        on_event({"cmd": CMD_NO_WATER, "water_enough": 0})
+        on_event({"cmd": clear_cmd, "water_enough": 1})
+        assert fired(ent, EVENT_NO_WATER) == [EVENT_NO_WATER]
+        on_event({"cmd": CMD_NO_WATER, "water_enough": 0})
         assert fired(ent, EVENT_NO_WATER) == [EVENT_NO_WATER, EVENT_NO_WATER]
+
+
+@pytest.mark.asyncio
+async def test_missing_or_invalid_water_values_do_not_announce_or_rearm():
+    async with _entity() as (ent, on_event, _lifecycle):
+        on_event({"cmd": CMD_NO_WATER})
+        on_event({"cmd": CMD_NO_WATER, "water_enough": 2})
+        assert fired(ent, EVENT_NO_WATER) == []
+
+        on_event({"cmd": CMD_NO_WATER, "water_enough": 0})
+        on_event({"cmd": CMD_NO_WATER})
+        on_event({"cmd": CMD_NO_WATER, "water_enough": 2})
+        on_event({"cmd": CMD_NO_WATER, "water_enough": 0})
+        assert fired(ent, EVENT_NO_WATER) == [EVENT_NO_WATER]
 
 
 @pytest.mark.asyncio
 async def test_a_heartbeat_still_reporting_no_water_does_not_re_arm():
     async with _entity() as (ent, on_event, _lifecycle):
-        on_event({"cmd": CMD_NO_WATER})
-        on_event({"water_enough": 0})
-        on_event({"cmd": CMD_NO_WATER})
+        on_event({"cmd": CMD_NO_WATER, "water_enough": 0})
+        on_event({"cmd": NOTIFY_MACHINE_INFO, "water_enough": 0})
+        on_event({"cmd": CMD_NO_WATER, "water_enough": 0})
         assert fired(ent, EVENT_NO_WATER) == [EVENT_NO_WATER]
 
 
@@ -117,9 +134,9 @@ async def test_a_new_brew_re_arms_every_fault():
 async def test_one_fault_holding_does_not_silence_a_different_one():
     """Two conditions are two pieces of news, however long either lasts."""
     async with _entity() as (ent, on_event, _lifecycle):
-        on_event({"cmd": CMD_NO_WATER})
+        on_event({"cmd": CMD_NO_WATER, "water_enough": 0})
         on_event({"cmd": CMD_NO_BEANS})
-        on_event({"cmd": CMD_NO_WATER})
+        on_event({"cmd": CMD_NO_WATER, "water_enough": 0})
         assert fired(ent, EVENT_NO_WATER) == [EVENT_NO_WATER]
         assert fired(ent, EVENT_NO_BEANS) == [EVENT_NO_BEANS]
 
@@ -142,9 +159,9 @@ async def test_water_is_news_again_once_the_brew_that_reported_it_has_ended():
     on the next connection is neither displayed nor announced.
     """
     async with _entity() as (ent, on_event, lifecycle):
-        on_event({"cmd": CMD_NO_WATER})
+        on_event({"cmd": CMD_NO_WATER, "water_enough": 0})
         lifecycle("ended")
-        on_event({"cmd": CMD_NO_WATER})
+        on_event({"cmd": CMD_NO_WATER, "water_enough": 0})
         assert fired(ent, EVENT_NO_WATER) == [EVENT_NO_WATER, EVENT_NO_WATER]
 
 

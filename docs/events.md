@@ -64,13 +64,39 @@ the step as `step`:
 
 Executing anyway would grind at whatever size the machine last held.
 
-**Low water is a live reading.** The machine reports the level continuously, but
-only while Home Assistant holds the Bluetooth link — which it releases when a
-brew ends. So `sensor.xbloom_studio_machine_status` drops a water fault at that
-point, and does not restore one across a restart, rather than asserting a level
-nobody is still reading; an empty tank
-reports itself again on the next connection, and immediately at the next brew.
-The other faults are reported once and stay until a brew starts.
+**Low water is a switch reading.** The machine can report it in its status
+heartbeat (40521) or send a separate notification (40522). In either message,
+`0` means low water and `1` means the water is above the switch threshold. A
+40522 low reading raises `error_no_water`. A reading above the threshold lets
+the next low warning fire again. **Status Updated** still timestamps the full
+heartbeat, so a separate water notification does not make an older heartbeat
+look fresh.
+
+**Machine Status** also drops its water warning at brew end, when Connect
+releases the link, and on restart. That reset can display `ok` without a new
+water reading. Its `water_low` attribute records the threshold as a boolean,
+with `water_read_at` (UTC ISO timestamp) and `water_read_from` (40521 or 40522).
+The attributes start empty after setup. They update on the first valid reading,
+when the level or source changes, or on the first valid reading after Connect
+ends. They retain the last observation through status resets and unchanged
+readings, so `water_read_at` is the recorded observation's time rather than
+the latest frame's time. Above threshold tells you the warning cleared. **Water
+Dispensed** measures the water poured during the brew in millilitres. Neither
+measurement tells you how much water is left in the tank. The other faults
+are reported once and stay until a brew starts.
+
+| BLE message | Water-related information |
+| --- | --- |
+| 40520 | Start of the bypass pour. |
+| 40521 | Machine status, including the low-water switch and selected water source. |
+| 40522 | The low-water switch changed or was reported at connection. |
+| 40523 | Water dispensed during the current brew. |
+| 8015 | Unit and water-source settings. The pinned protocol library reads these settings from 40521. [8015 decoder proposal](https://github.com/Alshekhi/xbloom-py/pull/1). |
+| 8204 | A dose-or-water error with no separate reason. |
+
+The official Android app's water-status handlers do not expose a tank-seated
+or tank-full event. The water-source setting (tank or tap) describes how the
+machine gets water.
 
 **A fault the machine cannot brew through ends the brew.** With no beans in the
 hopper it stops the grinder and does nothing further, so waiting for an ending

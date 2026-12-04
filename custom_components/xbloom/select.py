@@ -445,7 +445,7 @@ class XBloomTempUnitSelect(_XBloomSettingSelect):
     _attr_options = list(spec.TEMP_UNIT_CODES)
     _service = "set_temp_unit"
     _service_arg = "unit"
-    _heartbeat_key = "temp_unit"     # heartbeat "C"/"F"
+    _heartbeat_key = "temp_unit"     # heartbeat "c"/"f"
 
 
 class XBloomWeightUnitSelect(_XBloomSettingSelect):
