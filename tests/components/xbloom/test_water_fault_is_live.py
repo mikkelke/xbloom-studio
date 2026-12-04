@@ -16,6 +16,7 @@ lost by not guessing in between.
 The other faults are not continuous readings. `no_beans` is raised once, and
 staying visible until the next brew starts is the point of it.
 """
+from datetime import datetime, timedelta, timezone
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
@@ -33,6 +34,9 @@ from xbloom.ble import NOTIFY_MACHINE_INFO
 _CMD_BY_STATUS = {status: cmd for cmd, (status, _event) in spec.FAULTS.items()}
 CMD_NO_WATER = _CMD_BY_STATUS["no_water"]
 CMD_NO_BEANS = _CMD_BY_STATUS["no_beans"]
+_READING_FIELDS = ("water_low", "water_read_at", "water_read_from")
+_READ_AT = datetime(2026, 12, 4, 7, 25, 28, tzinfo=timezone.utc)
+_LATER = datetime(2026, 12, 4, 7, 31, 20, tzinfo=timezone.utc)
 
 
 async def _sensor(sensor_class=XBloomMachineStatusBleSensor):
@@ -139,6 +143,84 @@ async def test_threshold_notification_does_not_update_the_machine_info_timestamp
     sensor.async_write_ha_state.assert_called_once()
 
 
+def _assert_reading(sensor, *, low, read_at, cmd):
+    attrs = sensor._attr_extra_state_attributes
+    assert attrs["water_low"] is low
+    assert datetime.fromisoformat(attrs["water_read_at"]) == read_at
+    assert attrs["water_read_from"] == cmd
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("cmd", [NOTIFY_MACHINE_INFO, CMD_NO_WATER])
+async def test_real_frames_observe_both_low_water_and_recovery(cmd):
+    sensor, on_event, _lifecycle, _bus = await _sensor()
+    with patch("custom_components.xbloom.ble_entities.dt_util.utcnow", return_value=_READ_AT) as clock:
+        on_event({"cmd": cmd, "water_enough": 0})
+        _assert_reading(sensor, low=True, read_at=_READ_AT, cmd=cmd)
+
+        clock.return_value = _LATER
+        on_event({"cmd": cmd, "water_enough": 1})
+        _assert_reading(sensor, low=False, read_at=_LATER, cmd=cmd)
+
+
+@pytest.mark.asyncio
+async def test_invalid_or_unrelated_frames_cannot_create_or_replace_a_water_reading():
+    sensor, on_event, _lifecycle, _bus = await _sensor()
+    invalid = (
+        {"cmd": CMD_NO_WATER},
+        {"cmd": CMD_NO_WATER, "water_enough": 2},
+        {"cmd": NOTIFY_MACHINE_INFO, "water_enough": "1"},
+        {"cmd": CMD_NO_BEANS, "water_enough": 1},
+    )
+    for frame in invalid:
+        on_event(frame)
+    assert not set(_READING_FIELDS).intersection(sensor._attr_extra_state_attributes)
+
+    with patch("custom_components.xbloom.ble_entities.dt_util.utcnow", return_value=_READ_AT):
+        on_event({"cmd": CMD_NO_WATER, "water_enough": 0})
+    for frame in invalid:
+        on_event(frame)
+    _assert_reading(sensor, low=True, read_at=_READ_AT, cmd=CMD_NO_WATER)
+
+
+@pytest.mark.asyncio
+async def test_repeated_observation_keeps_timestamp_until_value_source_or_connection_changes():
+    sensor, on_event, _lifecycle, bus = await _sensor()
+    low = {"cmd": NOTIFY_MACHINE_INFO, "water_enough": 0}
+    reconnected_at = _LATER + timedelta(seconds=30)
+    with patch("custom_components.xbloom.ble_entities.dt_util.utcnow", return_value=_READ_AT) as clock:
+        on_event(low)
+        clock.return_value = _LATER
+        on_event(low)
+        _assert_reading(sensor, low=True, read_at=_READ_AT, cmd=NOTIFY_MACHINE_INFO)
+
+        sensor.async_write_ha_state.reset_mock()
+        on_event({"cmd": CMD_NO_WATER, "water_enough": 0})
+        _assert_reading(sensor, low=True, read_at=_LATER, cmd=CMD_NO_WATER)
+        sensor.async_write_ha_state.assert_called_once()
+
+        clock.return_value = reconnected_at
+        bus["xbloom_connect_stopped"](MagicMock(data={"reason": "user"}))
+        _assert_reading(sensor, low=True, read_at=_LATER, cmd=CMD_NO_WATER)
+        on_event({"cmd": CMD_NO_WATER})
+        _assert_reading(sensor, low=True, read_at=_LATER, cmd=CMD_NO_WATER)
+        on_event({"cmd": CMD_NO_WATER, "water_enough": 0})
+        _assert_reading(sensor, low=True, read_at=reconnected_at, cmd=CMD_NO_WATER)
+
+
+@pytest.mark.asyncio
+async def test_brew_lifecycle_does_not_fabricate_a_water_recovery():
+    sensor, on_event, on_lifecycle, _bus = await _sensor()
+    with patch("custom_components.xbloom.ble_entities.dt_util.utcnow", return_value=_READ_AT) as clock:
+        on_event({"cmd": CMD_NO_WATER, "water_enough": 0})
+        clock.return_value = _LATER
+        on_lifecycle("ended")
+        on_lifecycle("started")
+
+    assert sensor._attr_native_value == "ok"
+    _assert_reading(sensor, low=True, read_at=_READ_AT, cmd=CMD_NO_WATER)
+
+
 @pytest.mark.asyncio
 async def test_a_bean_fault_survives_the_brew_so_it_can_still_be_read():
     """Nothing re-reports it, and it is what tells you to fill the hopper."""
@@ -166,7 +248,7 @@ async def test_a_brew_ending_with_nothing_wrong_changes_nothing():
 # --- and it does not survive a restart either --------------------------------
 
 
-async def _restored_as(value):
+async def _restored_as(value, attributes=None):
     """A sensor coming back from the recorder holding `value`."""
     entry = MagicMock()
     entry.entry_id = "test_entry"
@@ -174,6 +256,7 @@ async def _restored_as(value):
     sensor.async_get_last_sensor_data = AsyncMock(
         return_value=MagicMock(native_value=value)
     )
+    sensor.async_get_last_state = AsyncMock(return_value=MagicMock(attributes=attributes or {}))
     hass = MagicMock()
     hass.bus.async_listen = lambda event_type, handler: (lambda: None)
     sensor.hass = hass
@@ -195,6 +278,17 @@ async def test_a_restart_does_not_bring_a_water_fault_back():
     """
     sensor = await _restored_as(WATER_STATUS)
     assert sensor._attr_native_value == "ok"
+
+
+@pytest.mark.asyncio
+async def test_a_restored_ok_has_no_water_observation():
+    sensor = await _restored_as("ok", {
+        "water_low": False,
+        "water_read_at": _READ_AT.isoformat(),
+        "water_read_from": CMD_NO_WATER,
+    })
+    assert sensor._attr_native_value == "ok"
+    assert not set(_READING_FIELDS).intersection(sensor._attr_extra_state_attributes)
 
 
 @pytest.mark.asyncio

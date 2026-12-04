@@ -442,10 +442,25 @@ class XBloomMachineStatusBleSensor(RestoreSensor, SensorEntity):
         self._entry = entry
         self._attr_native_value = "ok"
         self._attr_extra_state_attributes: dict[str, Any] = {}
+        self._awaiting_water_reading = True
 
     @property
     def device_info(self) -> DeviceInfo:
         return _device_info(self._entry.entry_id)
+
+    def _record_water_reading(self, *, low: bool, source: int) -> bool:
+        attrs = self._attr_extra_state_attributes
+        same_reading = attrs.get("water_low") == low and attrs.get("water_read_from") == source
+        if not self._awaiting_water_reading and same_reading:
+            return False
+        self._awaiting_water_reading = False
+        self._attr_extra_state_attributes = {
+            **attrs,
+            "water_low": low,
+            "water_read_at": dt_util.utcnow().isoformat(),
+            "water_read_from": source,
+        }
+        return True
 
     async def async_added_to_hass(self) -> None:
         await super().async_added_to_hass()
@@ -468,6 +483,9 @@ class XBloomMachineStatusBleSensor(RestoreSensor, SensorEntity):
             if cmd in (NOTIFY_MACHINE_INFO, NOTIFY_LACK_OF_WATER):
                 previous = self._attr_native_value
                 water_enough = _water_enough(decoded)
+                reading_recorded = water_enough is not None and self._record_water_reading(
+                    low=water_enough == 0, source=cmd,
+                )
                 # Toggle only the water fault, leaving other faults visible.
                 if water_enough == 0 and previous == MACHINE_OK:
                     self._attr_native_value = WATER_STATUS
@@ -478,7 +496,7 @@ class XBloomMachineStatusBleSensor(RestoreSensor, SensorEntity):
                         key: decoded[key] for key in ("system_status", "voltage") if key in decoded
                     })
                     self.async_write_ha_state()
-                elif self._attr_native_value != previous:
+                elif reading_recorded or self._attr_native_value != previous:
                     self.async_write_ha_state()
                 return
 
@@ -513,14 +531,21 @@ class XBloomMachineStatusBleSensor(RestoreSensor, SensorEntity):
                 _release_water_reading()
 
         @callback
-        def _on_connect_stopped(_event) -> None:
+        def _on_connect_interrupted(_event) -> None:
+            self._awaiting_water_reading = True
+
+        @callback
+        def _on_connect_stopped(event) -> None:
             # The Connect switch let the link go; the readings stop with it.
+            _on_connect_interrupted(event)
             _release_water_reading()
 
         eid = self._entry.entry_id
         self.async_on_remove(
             self.hass.bus.async_listen("xbloom_connect_stopped", _on_connect_stopped)
         )
+        for event_type in ("xbloom_connect_auto_stopped", "xbloom_connect_failed"):
+            self.async_on_remove(self.hass.bus.async_listen(event_type, _on_connect_interrupted))
         self.async_on_remove(
             async_dispatcher_connect(self.hass, signal_event(eid), _on_event)
         )

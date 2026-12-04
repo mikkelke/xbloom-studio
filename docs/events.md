@@ -74,7 +74,13 @@ look fresh.
 
 **Machine Status** also drops its water warning at brew end, when Connect
 releases the link, and on restart. That reset can display `ok` without a new
-water reading. Above threshold tells you the warning cleared. **Water
+water reading. Its `water_low` attribute records the threshold as a boolean,
+with `water_read_at` (UTC ISO timestamp) and `water_read_from` (40521 or 40522).
+The attributes start empty after setup. They update on the first valid reading,
+when the level or source changes, or on the first valid reading after Connect
+ends. They retain the last observation through status resets and unchanged
+readings, so `water_read_at` is the recorded observation's time rather than
+the latest frame's time. Above threshold tells you the warning cleared. **Water
 Dispensed** measures the water poured during the brew in millilitres. Neither
 measurement tells you how much water is left in the tank. The other faults
 are reported once and stay until a brew starts.
