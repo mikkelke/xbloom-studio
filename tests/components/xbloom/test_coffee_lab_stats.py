@@ -113,9 +113,9 @@ def test_a_brew_flagged_for_another_reason_still_counts():
     assert totals([flagged], *SEPTEMBER).brews == 1
 
 
-
-def test_tea_is_neither_a_coffee_brew_nor_coffee_used():
+def test_tea_stays_out_of_the_coffee_totals():
     tea = Brew(id="t", brewed_at="2026-09-10", recorded_at="", dose_g=5,
                brewer="xBloom Studio", water_ml=170, dripper="Tea")
     t = totals([brew("2026-09-10", 16, 256), tea], *SEPTEMBER)
-    assert (t.brews, t.coffee_g, t.water_ml) == (1, 16.0, 426.0)
+    assert (t.brews, t.coffee_g, t.water_ml) == (1, 16.0, 256.0)
+    assert t.brews_with_water == 1

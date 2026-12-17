@@ -101,7 +101,7 @@ def totals(records: list[Brew], start: datetime, end: datetime) -> Totals:
     coffee = [r for r in inside if not is_tea_brew(r)]
     # Brews count what made coffee; grams count all the coffee used.
     made = [r for r in coffee if made_coffee(r)]
-    watered = [r.water_ml for r in inside if r.water_ml is not None]
+    watered = [r.water_ml for r in coffee if r.water_ml is not None]
     tools = Counter(r.brewer or UNKNOWN_BREWER for r in made)
     return Totals(
         brews=len(made),

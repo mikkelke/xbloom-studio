@@ -49,7 +49,7 @@ SERIES = (
     # Grams count every brew's coffee, a brew stopped after grinding included:
     # the coffee was used, as in the period totals.
     Series("coffee_used", "Coffee used", "g", "mass", lambda b: 0.0 if is_tea_brew(b) else float(b.dose_g or 0)),
-    Series("water_brewed", "Water brewed", "mL", "volume", lambda b: float(b.water_ml or 0)),
+    Series("water_brewed", "Water brewed", "mL", "volume", lambda b: 0.0 if is_tea_brew(b) else float(b.water_ml or 0)),
 )
 
 
