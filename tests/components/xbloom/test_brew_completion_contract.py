@@ -582,3 +582,29 @@ async def test_a_stopped_tea_used_no_coffee_and_keeps_the_bag():
         ], recipe=_TEA, kept=kept, lab=lab)
     assert told == [False]
     assert kept == [True]
+
+
+async def test_the_bag_is_the_one_picked_when_the_brew_was_asked_for():
+    class _Bean:
+        name = "First bag"
+
+    lab = MagicMock(active_bean_id="bag-1")
+    lab.store.async_get_bean = AsyncMock(return_value=_Bean())
+    hass, entry = _make_hass(), _Entry()
+    get_state = hass.states.get
+
+    def _picks_another_bag_while_resolving(entity_id):
+        lab.active_bean_id = "bag-2"
+        return get_state(entity_id)
+
+    with patch("custom_components.xbloom._resolve_ble_device",
+               AsyncMock(return_value=MagicMock(address="AA:BB:CC:DD:EE:FF"))), \
+         patch("xbloom.ble.XBloomBleClient", _FakeBle):
+        handlers = await _setup_and_get_handlers(hass, entry)
+        entry.runtime_data.coffee_lab = lab
+        hass.states.get = _picks_another_bag_while_resolving
+        await handlers["start_brew"](MagicMock(data={}))
+        await entry.tasks[0]
+
+    assert lab.active_bean_id == "bag-2"
+    assert _completed_events(hass)[0]["bean_id"] == "bag-1"

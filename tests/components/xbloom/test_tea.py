@@ -75,7 +75,9 @@ def test_a_tea_of_nearly_nine_minutes_is_valid():
 def test_only_cup_type_4_is_tea():
     assert is_tea(_tea())
     assert not is_tea(_tea(cup_type=1))
-    assert not is_tea(_tea(cup_type="4"))
+    assert is_tea(_tea(cup_type="4"))
+    assert is_tea(_tea(cup_type=4.0))
+    assert not is_tea(_tea(cup_type="tea"))
     assert not is_tea(_tea(cup_type=True))
     assert not is_tea({})
     assert not is_tea(None)
@@ -112,11 +114,22 @@ def test_the_wire_dose_carries_every_volume_exactly(volumes):
     assert _gate_consistent_volumes([float(v) for v in volumes], dose)[0] == volumes
 
 
-def test_an_invalid_tea_still_runs_at_its_volumes_with_the_grinder_off():
-    bad = _tea(pour_count=3, grinder_size_enabled=1)
-    sent = wire_recipe(bad)
+def test_a_tea_stored_with_the_grinder_on_runs_with_it_off():
+    on = _tea(grinder_size_enabled=1)
+    sent = wire_recipe(on)
     assert (sent["grinder_size_enabled"], sent["grinder_size"], sent["rpm"]) == (2, 0, 0)
-    assert sent["dose_g"] == 7 and sent["pours"] == bad["pours"]
+    assert sent["dose_g"] == 7 and sent["pours"] == on["pours"]
+
+
+@pytest.mark.parametrize("bad", [
+    {"pour_count": 3},
+    {"pours": [_pour(85.9, 98, 90), _pour(85, 98, 90)]},
+    {"pours": [_pour(200, 98, 120) for _ in range(9)], "pour_count": 9},
+    {"cup_type": "4", "pours": [_pour(85, 98, 121)], "pour_count": 1},
+])
+def test_a_tea_the_rules_refuse_is_never_sent(bad):
+    with pytest.raises(ValueError):
+        wire_recipe(_tea(**bad))
 
 
 def test_a_tea_whose_pours_cannot_be_sent_is_refused():

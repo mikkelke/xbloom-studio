@@ -32,7 +32,12 @@ def _int(value) -> bool:
 
 
 def is_tea(recipe) -> bool:
-    return isinstance(recipe, dict) and _int(recipe.get("cup_type")) and recipe["cup_type"] == TEA_CUP
+    if not isinstance(recipe, dict):
+        return False
+    try:
+        return int(recipe.get("cup_type")) == TEA_CUP
+    except (TypeError, ValueError, OverflowError):
+        return False
 
 
 def wire_dose(volumes: list[int], dose: float) -> int | None:
@@ -111,11 +116,7 @@ def wire_recipe(recipe: dict) -> dict:
     """
     if not is_tea(recipe):
         return recipe
-    try:
-        dose = wire_dose([int(p["volume_ml"]) for p in recipe["pours"]], recipe["dose_g"])
-    except (KeyError, TypeError, ValueError):
-        dose = None
-    if dose is None:
-        raise ValueError(f"tea {recipe.get('name')!r}: pours cannot be sent at their volumes")
-    return {**recipe, "grinder_size_enabled": GRINDER_OFF, "grinder_size": 0, "rpm": 0,
-            "dose_g": dose}
+    sent = {**recipe, "grinder_size_enabled": GRINDER_OFF, "grinder_size": 0, "rpm": 0}
+    if errors := validate_tea(sent):
+        raise ValueError(f"tea {recipe.get('name')!r} cannot be sent: {errors}")
+    return {**sent, "dose_g": wire_dose([int(p["volume_ml"]) for p in sent["pours"]], sent["dose_g"])}

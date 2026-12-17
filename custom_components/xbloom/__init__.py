@@ -883,6 +883,12 @@ async def async_setup_entry(hass: HomeAssistant, entry: XBloomConfigEntry) -> bo
             _fire_failed("not_configured", data.get("recipe_name"))
             return {"run_id": meta["run_id"]}
 
+        # Coffee Lab: the bag is fixed now, as the brew starts. Choosing another
+        # bag while it runs, or while a shared recipe loads, must not recharge
+        # this brew to it.
+        lab = entry.runtime_data.coffee_lab
+        bean_id = None if lab is None else data.get("bean_id") or lab.active_bean_id
+
         if adopted is not None:
             recipe, recipe_name = adopted
         else:
@@ -892,12 +898,10 @@ async def async_setup_entry(hass: HomeAssistant, entry: XBloomConfigEntry) -> bo
             return {"run_id": meta["run_id"]}
         tea = is_tea(recipe)
 
-        # Coffee Lab: the bag is fixed now, as the brew starts. Choosing another
-        # bag while it runs must not recharge this brew to it.
-        if not tea and (lab := entry.runtime_data.coffee_lab) is not None:
+        if not tea and lab is not None:
             if data.get("unattributed"):
                 meta["unattributed"] = True
-            elif bean_id := data.get("bean_id") or lab.active_bean_id:
+            elif bean_id:
                 meta["bean_id"] = bean_id
                 try:
                     meta["bean_name"] = (await lab.store.async_get_bean(bean_id)).name
