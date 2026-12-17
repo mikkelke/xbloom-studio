@@ -65,6 +65,7 @@ from xbloom.client import XBloomClient
 from xbloom.cloud import XBloomCloudClient, language_type_for
 from xbloom import recipe_build, spec
 from xbloom.recipe_validate import normalize_recipe, validate_recipe
+from .tea import is_tea, validate_tea, wire_recipe
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -540,7 +541,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: XBloomConfigEntry) -> bo
 
     def _prepared_key(session, recipe: dict) -> tuple:
         from xbloom.ble import build_brew_frames
-        return (id(session), b"".join(build_brew_frames(recipe)[1:4]))
+        return (id(session), b"".join(build_brew_frames(wire_recipe(recipe))[1:4]))
 
     async def _cancel_active_brew(reason: str, by: str | None = None) -> None:
         """Cancel the in-flight brew task (if any) and wait for it to unwind.
@@ -676,7 +677,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: XBloomConfigEntry) -> bo
             return None
         brew_session["prepared"] = None
         try:
-            await session.send_prepare(recipe)
+            await session.send_prepare(wire_recipe(recipe))
         except CommandRefused as err:
             raise _not_prepared(err.reason, _refused(err)) from err
         except Exception as err:  # noqa: BLE001 — unanswered, or the link failing
@@ -1066,7 +1067,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: XBloomConfigEntry) -> bo
                     brew_session["client"] = ble_client
                     _LOGGER.info("xbloom.start_brew: ✓ connected, sending brew frames …")
                     try:
-                        await ble_client.brew(recipe)
+                        await ble_client.brew(wire_recipe(recipe))
                     except CommandUnanswered as err:
                         # Every step before execute was accepted, so the
                         # machine holds the recipe: if it starts, the brew is
@@ -2030,8 +2031,11 @@ async def async_setup_entry(hass: HomeAssistant, entry: XBloomConfigEntry) -> bo
             recipe = json.loads(call.data["recipe_json"])
         except (json.JSONDecodeError, KeyError) as err:
             return {"ok": False, "error": f"Invalid recipe_json: {err}"}
-        recipe = normalize_recipe(recipe)
-        errors = validate_recipe(recipe)
+        if is_tea(recipe):
+            errors = validate_tea(recipe)
+        else:
+            recipe = normalize_recipe(recipe)
+            errors = validate_recipe(recipe)
         if errors:
             _LOGGER.warning("xbloom.add_recipe: rejected — %s", errors)
             return {"ok": False, "error": _describe_errors(errors), "errors": errors}
@@ -2046,8 +2050,11 @@ async def async_setup_entry(hass: HomeAssistant, entry: XBloomConfigEntry) -> bo
             recipe = json.loads(call.data["recipe_json"])
         except (json.JSONDecodeError, KeyError) as err:
             return {"ok": False, "error": f"Invalid recipe_json: {err}"}
-        recipe = normalize_recipe(recipe)
-        errors = validate_recipe(recipe)
+        if is_tea(recipe):
+            errors = validate_tea(recipe)
+        else:
+            recipe = normalize_recipe(recipe)
+            errors = validate_recipe(recipe)
         if errors:
             _LOGGER.warning("xbloom.update_recipe: rejected — %s", errors)
             return {"ok": False, "error": _describe_errors(errors), "errors": errors}
