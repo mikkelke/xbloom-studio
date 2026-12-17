@@ -19,3 +19,13 @@ it stays in the xBloom app and is only hidden in Home Assistant. Restoring
 puts it back where the library is: signed in, in the cloud (created again if
 it was removed, under a new cloud id, so an older share link to it no longer
 works); signed out, in the local library.
+
+## Tea
+
+A tea is a recipe with `cup_type` 4 (the tea insert) and the grinder off
+(`grinder_size_enabled` 2). Add one with `xbloom.add_recipe`; `build_recipe`
+and rescaling are for coffee and refuse a tea. A tea is sent exactly as
+stored: a one-off dose or ratio on `start_brew` is ignored, a one-off
+temperature moves every pour. Each pause steeps the leaves and can be up to
+120 s, and the pours and pauses together must fit in 540 s. A tea that breaks
+these rules is never sent to the machine; it fails with `invalid_recipe`.

@@ -18,7 +18,6 @@ API:
 from __future__ import annotations
 
 import logging
-import uuid
 from typing import Any
 
 from homeassistant.core import HomeAssistant
@@ -74,11 +73,6 @@ class XBloomRecipeStore:
         existing_idx = next(
             (i for i, r in enumerate(recipes) if r.get("name") == name), None
         )
-        if not recipe.get("id"):
-            kept = recipes[existing_idx].get("id") if existing_idx is not None else None
-            if not str(kept or "").startswith("local-"):
-                kept = f"local-{uuid.uuid4().hex[:12]}"
-            recipe = {**recipe, "id": kept}
         if existing_idx is not None:
             recipes[existing_idx] = recipe
             _LOGGER.info("xbloom store: replaced existing recipe %r", name)

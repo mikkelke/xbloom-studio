@@ -18,7 +18,7 @@ The integration registers its services under the `xbloom.` domain:
 
 - **Brewing** — `prepare_brew`, `cancel_preparation`, `start_brew`, `stop_brew`, `brew_pause`, `brew_resume`, `brew_standalone`, `write_slot`.
 - **Machine control** — `grind`, `tare`, `back_to_home`, `set_mode`, `set_water_source`, `set_temp_unit`, `set_weight_unit`.
-- **Recipe library** — `list_recipes`, `get_recipe`, `build_recipe`, `add_recipe`, `update_recipe`, `delete_recipe`, `save_scaled_recipe`, `archive_recipe`, `restore_recipe`, `list_archived_recipes`.
+- **Recipe library** — `list_recipes`, `get_recipe`, `build_recipe`, `add_recipe`, `update_recipe`, `delete_recipe`, `save_scaled_recipe`, `archive_recipe`, `restore_recipe`, `list_archived_recipes`. A tea is added with `add_recipe` (see [Recipes](recipes.md#tea)).
 - **Diagnostics** — `ble_connect`, `ble_disconnect`, `refresh_status`.
 
 Each service, its fields, and examples appear in **Developer Tools → Actions**, and are documented in `custom_components/xbloom/services.yaml`.

@@ -111,12 +111,13 @@ def wire_recipe(recipe: dict) -> dict:
 
     A tea's water is often more than 25.5 x its leaves, which the recipe frame
     cannot carry; the dose sent is raised until the frame carries every pour
-    at its exact volume. The grinder is always off for a tea, so the dose
-    grinds nothing.
+    at its exact volume. A tea's grinder is off, so the dose grinds nothing.
     """
     if not is_tea(recipe):
         return recipe
-    sent = {**recipe, "grinder_size_enabled": GRINDER_OFF, "grinder_size": 0, "rpm": 0}
-    if errors := validate_tea(sent):
+    if errors := validate_tea(recipe):
         raise ValueError(f"tea {recipe.get('name')!r} cannot be sent: {errors}")
-    return {**sent, "dose_g": wire_dose([int(p["volume_ml"]) for p in sent["pours"]], sent["dose_g"])}
+    return {
+        **recipe, "grinder_size": 0, "rpm": 0,
+        "dose_g": wire_dose([int(p["volume_ml"]) for p in recipe["pours"]], recipe["dose_g"]),
+    }

@@ -39,6 +39,7 @@ recorded without touching a bag:
 | Brew | What happens |
 |---|---|
 | From an xPod, or `unattributed` | Recorded against no bag |
+| A tea (`cup_type` 4) | Recorded; no coffee is taken from a bag |
 | From an untracked bag | Recorded against the bag; nothing subtracted |
 | With no bag chosen | Recorded for review (`no_bag`) |
 | Larger than what the bag shows | Recorded for review (`more_than_left`); the bag is left as it is |

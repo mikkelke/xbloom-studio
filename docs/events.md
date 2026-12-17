@@ -41,7 +41,8 @@ all — that case is genuinely unknown, and becomes `xbloom_brew_timeout` rather
 than a completion nobody can stand behind.
 
 `reason` on a failure is a code, not a sentence — `machine_not_found`,
-`bluetooth_error`, `recipe_not_found`, `not_configured`, `no_beans` — so the
+`bluetooth_error`, `recipe_not_found`, `invalid_recipe`, `not_configured`,
+`no_beans` — so the
 wording belongs to whatever announces it.
 
 **A brew only starts once the machine has accepted every step.** A refused step

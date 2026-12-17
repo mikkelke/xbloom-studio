@@ -704,7 +704,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: XBloomConfigEntry) -> bo
         # What the machine now holds, for announcing once the picks settle.
         return {
             "recipe_name": recipe_name,
-            "changes": {} if is_tea(recipe) else changes_from_recipe(
+            "changes": changes_from_recipe(
                 saved, recipe.get("dose_g"), recipe.get("water_ratio"), recipe.get("grinder_size"),
                 recipe.get("grinder_size_enabled") != 2,
             ),
@@ -904,6 +904,12 @@ async def async_setup_entry(hass: HomeAssistant, entry: XBloomConfigEntry) -> bo
         if recipe is None:
             _fire_failed("recipe_not_found", data.get("recipe_name"))
             return {"run_id": meta["run_id"]}
+        try:
+            wired = wire_recipe(recipe)
+        except ValueError as err:
+            _LOGGER.error("xbloom.start_brew: '%s' not started — %s", recipe_name, err)
+            _fire_failed("invalid_recipe", recipe_name, error=str(err))
+            return {"run_id": meta["run_id"]}
         tea = is_tea(recipe)
 
         if not tea and lab is not None:
@@ -1083,7 +1089,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: XBloomConfigEntry) -> bo
                     brew_session["client"] = ble_client
                     _LOGGER.info("xbloom.start_brew: ✓ connected, sending brew frames …")
                     try:
-                        await ble_client.brew(wire_recipe(recipe))
+                        await ble_client.brew(wired)
                     except CommandUnanswered as err:
                         # Every step before execute was accepted, so the
                         # machine holds the recipe: if it starts, the brew is
@@ -2050,6 +2056,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: XBloomConfigEntry) -> bo
             return {"ok": False, "error": f"Invalid recipe_json: {err}"}
         if is_tea(recipe):
             errors = validate_tea(recipe)
+            recipe = {**recipe, "id": recipe.get("id") or f"local-{uuid.uuid4().hex[:12]}"}
         else:
             recipe = normalize_recipe(recipe)
             errors = validate_recipe(recipe)

@@ -114,11 +114,9 @@ def test_the_wire_dose_carries_every_volume_exactly(volumes):
     assert _gate_consistent_volumes([float(v) for v in volumes], dose)[0] == volumes
 
 
-def test_a_tea_stored_with_the_grinder_on_runs_with_it_off():
-    on = _tea(grinder_size_enabled=1)
-    sent = wire_recipe(on)
-    assert (sent["grinder_size_enabled"], sent["grinder_size"], sent["rpm"]) == (2, 0, 0)
-    assert sent["dose_g"] == 7 and sent["pours"] == on["pours"]
+def test_a_tea_stored_with_the_grinder_on_is_refused():
+    with pytest.raises(ValueError, match="grinder"):
+        wire_recipe(_tea(grinder_size_enabled=1))
 
 
 @pytest.mark.parametrize("bad", [
@@ -164,6 +162,13 @@ async def test_add_recipe_saves_a_tea(mock_config_entry):
     assert result == {"ok": True, "name": "Black tea"}
     saved = coordinator.async_add_recipe.await_args[0][0]
     assert saved["dose_g"] == 5 and saved["pours"][0]["pause_s"] == 90
+    assert saved["id"].startswith("local-")
+
+
+async def test_add_recipe_keeps_the_id_a_tea_brings(mock_config_entry):
+    handlers, coordinator = await _handlers(mock_config_entry)
+    await handlers["add_recipe"](_add(recipe_json=json.dumps(_tea(id="tea-1"))))
+    assert coordinator.async_add_recipe.await_args[0][0]["id"] == "tea-1"
 
 
 async def test_add_recipe_rejects_a_bad_tea(mock_config_entry):
@@ -215,7 +220,7 @@ async def test_edit_recipe_offers_no_tea():
     assert result["type"] == "abort" and result["reason"] == "no_recipes"
 
 
-async def _start_tea(data):
+async def _run_tea(data, tea):
     from unittest.mock import AsyncMock, patch
 
     from . import test_brew_completion_contract as bc
@@ -226,7 +231,6 @@ async def _start_tea(data):
         async def brew(self, recipe):
             sent.append(recipe)
 
-    tea = _tea(name="Test Recipe One")
     hass = bc._make_hass()
     plain_get = hass.states.get
 
@@ -249,10 +253,26 @@ async def _start_tea(data):
                AsyncMock(return_value=MagicMock(address="AA:BB:CC:DD:EE:FF"))), \
          patch("xbloom.ble.XBloomBleClient", _RecordingBle):
         await handlers["start_brew"](MagicMock(data=data))
-        await entry.tasks[0]
+        for task in entry.tasks:
+            await task
+    return hass, entry, sent
 
+
+async def _start_tea(data):
+    tea = _tea(name="Test Recipe One")
+    _, _, sent = await _run_tea(data, tea)
     assert len(sent) == 1
     return tea, sent[0]
+
+
+async def test_start_brew_refuses_an_invalid_tea_before_any_link():
+    from . import test_brew_completion_contract as bc
+
+    hass, entry, sent = await _run_tea({}, _tea(name="Test Recipe One", grinder_size_enabled=1))
+    failed = bc._fired(hass, "xbloom_brew_failed")
+    assert [f["reason"] for f in failed] == ["invalid_recipe"]
+    assert failed[0]["recipe_name"] == "Test Recipe One"
+    assert sent == [] and entry.tasks == []
 
 
 async def test_start_brew_sends_the_tea_as_stored_with_the_grinder_zeroed():
