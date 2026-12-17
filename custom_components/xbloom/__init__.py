@@ -696,7 +696,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: XBloomConfigEntry) -> bo
         # What the machine now holds, for announcing once the picks settle.
         return {
             "recipe_name": recipe_name,
-            "changes": changes_from_recipe(
+            "changes": {} if is_tea(recipe) else changes_from_recipe(
                 saved, recipe.get("dose_g"), recipe.get("water_ratio"), recipe.get("grinder_size"),
                 recipe.get("grinder_size_enabled") != 2,
             ),
@@ -865,18 +865,6 @@ async def async_setup_entry(hass: HomeAssistant, entry: XBloomConfigEntry) -> bo
                 bool(data.get("notify_progress")),
             )
 
-        # Coffee Lab: the bag is fixed now, as the brew starts. Choosing another
-        # bag while it runs must not recharge this brew to it.
-        if (lab := entry.runtime_data.coffee_lab) is not None:
-            if data.get("unattributed"):
-                meta["unattributed"] = True
-            elif bean_id := data.get("bean_id") or lab.active_bean_id:
-                meta["bean_id"] = bean_id
-                try:
-                    meta["bean_name"] = (await lab.store.async_get_bean(bean_id)).name
-                except UnknownBean:
-                    pass
-
         def _fire_failed(reason: str, recipe_name: str | None, **extra) -> None:
             # A brew that cannot run must say so on the bus, not only in the
             # log: a caller waiting on the outcome otherwise cannot tell
@@ -902,6 +890,19 @@ async def async_setup_entry(hass: HomeAssistant, entry: XBloomConfigEntry) -> bo
         if recipe is None:
             _fire_failed("recipe_not_found", data.get("recipe_name"))
             return {"run_id": meta["run_id"]}
+        tea = is_tea(recipe)
+
+        # Coffee Lab: the bag is fixed now, as the brew starts. Choosing another
+        # bag while it runs must not recharge this brew to it.
+        if not tea and (lab := entry.runtime_data.coffee_lab) is not None:
+            if data.get("unattributed"):
+                meta["unattributed"] = True
+            elif bean_id := data.get("bean_id") or lab.active_bean_id:
+                meta["bean_id"] = bean_id
+                try:
+                    meta["bean_name"] = (await lab.store.async_get_bean(bean_id)).name
+                except UnknownBean:
+                    pass
 
         # Set when the machine reports it has stopped brewing. This is the
         # signal that survives when RD_ENJOY does not.
@@ -922,6 +923,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: XBloomConfigEntry) -> bo
         grind: dict[str, float] = {}
 
         def coffee_ground() -> bool:
+            if tea:
+                return False
             if "first_pour" in heard:
                 return True
             if "start" not in grind:
@@ -1203,7 +1206,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: XBloomConfigEntry) -> bo
                 brew_session["client"] = None
                 async_dispatcher_send(hass, signal_brew_lifecycle(entry.entry_id), "ended")
                 if ending["report"]:
-                    hass.async_create_task(preparer.async_brew_ended(ending["used"]))
+                    hass.async_create_task(preparer.async_brew_ended(ending["used"], keep_bag=tea))
 
         # Preempt any still-running (stale/wedged) session now that we're
         # committed to dispatching a new brew. No-op on the normal path.

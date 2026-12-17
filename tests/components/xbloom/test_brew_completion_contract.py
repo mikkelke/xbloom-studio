@@ -503,18 +503,28 @@ async def test_bypass_water_is_not_counted_since_none_is_sent(bypass):
 CMD_GRINDER_START = 40502
 
 
-async def _ended_with(frames, stopped_by_machine_home=False):
+async def _ended_with(frames, stopped_by_machine_home=False, recipe=None, kept=None, lab=None):
     """Run a brew through `frames`; return what the preparer was told."""
     _FakeBle.enjoy = False
     hass = _make_hass()
     entry = _Entry()
     told: list[bool] = []
+    kept = [] if kept is None else kept
+
+    def _ended(used, keep_bag=False):
+        told.append(used)
+        kept.append(keep_bag)
+
     with patch("custom_components.xbloom._resolve_ble_device",
                AsyncMock(return_value=MagicMock(address="AA:BB:CC:DD:EE:FF"))), \
          patch("xbloom.ble.XBloomBleClient", _FakeBle), \
          patch("custom_components.xbloom.BREW_STOP_GRACE_S", 0.01):
         handlers = await _setup_and_get_handlers(hass, entry)
-        entry.runtime_data.preparer.async_brew_ended = lambda used: told.append(used)
+        if recipe is not None:
+            entry.runtime_data.coordinator.data = [recipe]
+        if lab is not None:
+            entry.runtime_data.coffee_lab = lab
+        entry.runtime_data.preparer.async_brew_ended = _ended
         await handlers["start_brew"](MagicMock(data={}))
         await asyncio.sleep(0)
         for frame in frames:
@@ -549,3 +559,26 @@ async def test_a_brew_stopped_at_the_machine_seconds_into_grinding_used_none():
         {"cmd": CMD_MACHINE_ACTIVITY, "activity": ACTIVITY_HOME},
     ])
     assert told == [False]
+
+
+_TEA = dict(
+    _RECIPE, cup_type=4, dose_g=5, grinder_size_enabled=2, grinder_size=0, rpm=0,
+    pours=[{"volume_ml": 85, "temperature_c": 98, "pattern": 3, "flow_rate": 3.5,
+            "pause_s": 90, "agitate_before": 2, "agitate_after": 2}],
+)
+
+
+async def test_a_stopped_tea_used_no_coffee_and_keeps_the_bag():
+    class _Store:
+        async def async_get_bean(self, bean_id):
+            raise AssertionError("a tea must not look up the bag")
+
+    lab = MagicMock(active_bean_id="bag-1", store=_Store())
+    kept: list[bool] = []
+    with patch("custom_components.xbloom.GROUND_MIN_S", 0.0):
+        told = await _ended_with([
+            {"cmd": CMD_MACHINE_ACTIVITY, "activity": ACTIVITY_BREWING},
+            {"cmd": CMD_MACHINE_ACTIVITY, "activity": ACTIVITY_HOME},
+        ], recipe=_TEA, kept=kept, lab=lab)
+    assert told == [False]
+    assert kept == [True]

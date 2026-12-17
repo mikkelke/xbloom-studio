@@ -67,6 +67,11 @@ def test_a_brew_longer_than_the_machine_allows_is_refused():
     assert validate_tea(_tea(pours=pours, pour_count=9)) == {"pours": "tea_brew_too_long"}
 
 
+def test_a_tea_of_nearly_nine_minutes_is_valid():
+    pours = [_pour(60, 98, 113) for _ in range(4)]
+    assert validate_tea(_tea(pours=pours, pour_count=4)) == {}
+
+
 def test_only_cup_type_4_is_tea():
     assert is_tea(_tea())
     assert not is_tea(_tea(cup_type=1))

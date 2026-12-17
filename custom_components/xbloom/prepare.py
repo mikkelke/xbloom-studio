@@ -182,7 +182,9 @@ class BrewPreparer:
             return
         if self._brew_running():
             return
-        self._hass.async_create_task(self.async_brew_ended(True))
+        recipe = self._hass.states.get(RECIPE)
+        tea = recipe is not None and is_tea(dict(recipe.attributes))
+        self._hass.async_create_task(self.async_brew_ended(True, keep_bag=tea))
 
     @callback
     def _on_change(self, event: Event) -> None:
@@ -341,7 +343,7 @@ class BrewPreparer:
 
     # ── Ends ────────────────────────────────────────────────────────────────
 
-    async def async_brew_ended(self, used_coffee: bool) -> None:
+    async def async_brew_ended(self, used_coffee: bool, keep_bag: bool = False) -> None:
         """Unpick after every brew; the bag too once coffee was made or used.
 
         A brew that made no coffee — no beans, a refusal, a stop before
@@ -353,7 +355,7 @@ class BrewPreparer:
         self._sent = False
         self._sent_info = None
         self._set_ready(False, None)
-        await self._clear_picks(bag=used_coffee)
+        await self._clear_picks(bag=used_coffee and not keep_bag)
         if used_coffee:
             await self._release()
         elif self.owns_connect:

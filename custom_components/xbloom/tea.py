@@ -19,8 +19,8 @@ MAX_PAUSE_S = 120
 # 25.5 the library scales the pours down to fit it.
 MAX_WIRE_RATIO = 25.5
 MAX_WIRE_DOSE = 255
-# The brew watchdog gives up after 600 s.
-MAX_BREW_S = 480
+# The brew watchdog gives up 600 s after the start; heating comes first.
+MAX_BREW_S = 540
 
 
 def _number(value) -> bool:
