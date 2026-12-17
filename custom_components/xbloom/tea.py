@@ -24,7 +24,7 @@ MAX_BREW_S = 480
 
 
 def _number(value) -> bool:
-    return isinstance(value, (int, float)) and not isinstance(value, bool)
+    return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
 
 
 def _int(value) -> bool:
@@ -38,7 +38,7 @@ def is_tea(recipe) -> bool:
 def wire_dose(volumes: list[int], dose: float) -> int | None:
     """The smallest dose >= the recipe's that carries these volumes unchanged."""
     total = sum(volumes)
-    start = max(1, round(dose), math.ceil(total / MAX_WIRE_RATIO))
+    start = max(1, math.ceil(dose), math.ceil(total / MAX_WIRE_RATIO))
     for d in range(start, MAX_WIRE_DOSE + 1):
         if _gate_consistent_volumes([float(v) for v in volumes], d)[0] == volumes:
             return d
@@ -106,14 +106,13 @@ def wire_recipe(recipe: dict) -> dict:
 
     A tea's water is often more than 25.5 x its leaves, which the recipe frame
     cannot carry; the dose sent is raised until the frame carries every pour
-    at its exact volume. With the grinder off the dose grinds nothing.
+    at its exact volume. The grinder is always off for a tea, so the dose
+    grinds nothing.
     """
-    if not is_tea(recipe) or validate_tea(recipe):
+    if not is_tea(recipe):
         return recipe
+    sent = {**recipe, "grinder_size_enabled": GRINDER_OFF, "grinder_size": 0, "rpm": 0}
+    if validate_tea(recipe):
+        return sent
     volumes = [int(p["volume_ml"]) for p in recipe["pours"]]
-    return {
-        **recipe,
-        "dose_g": wire_dose(volumes, recipe["dose_g"]),
-        "grinder_size": 0,
-        "rpm": 0,
-    }
+    return {**sent, "dose_g": wire_dose(volumes, recipe["dose_g"])}

@@ -107,9 +107,20 @@ def test_the_wire_dose_carries_every_volume_exactly(volumes):
     assert _gate_consistent_volumes([float(v) for v in volumes], dose)[0] == volumes
 
 
-def test_an_invalid_tea_is_sent_unchanged():
+def test_an_invalid_tea_still_runs_with_the_grinder_off():
     bad = _tea(pour_count=3)
-    assert wire_recipe(bad) is bad
+    sent = wire_recipe(bad)
+    assert (sent["grinder_size_enabled"], sent["grinder_size"], sent["rpm"]) == (2, 0, 0)
+    assert sent["dose_g"] == bad["dose_g"] and sent["pours"] == bad["pours"]
+
+
+def test_a_tea_with_an_endless_number_is_invalid():
+    assert validate_tea(_tea(dose_g=float("inf")))
+    assert validate_tea(_tea(dose_g=float("nan")))
+
+
+def test_the_wire_dose_starts_where_the_ratio_fits():
+    assert wire_dose([255, 255], 5) >= 20
 
 
 def test_coffee_is_sent_as_is():
@@ -181,7 +192,7 @@ async def test_edit_recipe_offers_no_tea():
     assert result["type"] == "abort" and result["reason"] == "no_recipes"
 
 
-async def test_start_brew_sends_the_tea_as_stored_with_the_grinder_zeroed():
+async def _start_tea(data):
     from unittest.mock import AsyncMock, patch
 
     from . import test_brew_completion_contract as bc
@@ -214,14 +225,23 @@ async def test_start_brew_sends_the_tea_as_stored_with_the_grinder_zeroed():
     with patch("custom_components.xbloom._resolve_ble_device",
                AsyncMock(return_value=MagicMock(address="AA:BB:CC:DD:EE:FF"))), \
          patch("xbloom.ble.XBloomBleClient", _RecordingBle):
-        await handlers["start_brew"](MagicMock(data={"dose": 20, "ratio": 15}))
+        await handlers["start_brew"](MagicMock(data=data))
         await entry.tasks[0]
 
     assert len(sent) == 1
-    wire = sent[0]
+    return tea, sent[0]
+
+
+async def test_start_brew_sends_the_tea_as_stored_with_the_grinder_zeroed():
+    tea, wire = await _start_tea({"dose": 20, "ratio": 15})
     assert (wire["dose_g"], wire["grinder_size"], wire["rpm"]) == (wire_dose([85, 85], 5), 0, 0) == (7, 0, 0)
     assert wire["grinder_size_enabled"] == 2
     assert wire["pours"] == tea["pours"]
+
+
+async def test_a_one_off_temperature_moves_the_tea_pours():
+    _, wire = await _start_tea({"temperature": 90})
+    assert [p["temperature_c"] for p in wire["pours"]] == [90, 90]
 
 
 async def test_write_slot_stores_the_tea_with_the_grinder_zeroed():

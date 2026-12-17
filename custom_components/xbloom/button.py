@@ -16,6 +16,7 @@ from homeassistant.helpers.event import async_track_state_change_event
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from .const import DOMAIN
+from .tea import is_tea
 from .tool_common import refuse
 from .coordinator import XBloomCoordinator
 from .coffee_lab.entities import entities_for as coffee_lab_entities
@@ -249,7 +250,7 @@ class XBloomStartBrewButton(CoordinatorEntity, ButtonEntity):
         # With Coffee Lab on, the dashboard brews only from a picked bag — the
         # same rule that decides whether the recipe is prepared at all.
         lab = getattr(getattr(self._entry, "runtime_data", None), "coffee_lab", None)
-        if lab is not None and lab.active_bean_id is None:
+        if lab is not None and lab.active_bean_id is None and not is_tea(dict(select_state.attributes)):
             raise refuse("bag_required")
         data: dict = {}
         ratio = self._num(self.hass, "number.xbloom_studio_brew_ratio")

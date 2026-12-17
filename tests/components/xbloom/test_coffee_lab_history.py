@@ -58,3 +58,9 @@ def test_the_first_hour_is_the_earliest_brew():
     records = [_brew("2026-09-27T07:05:00+03:00"), _brew("2026-09-26T08:10:00+03:00")]
     assert first_hour(records, ZONE) == _at(8)
     assert first_hour([], ZONE) is None
+
+
+def test_tea_uses_no_coffee():
+    tea = Brew(id="t", brewed_at="2026-09-26T08:10:00+03:00", recorded_at="2026-09-26T08:10:00+03:00",
+               dose_g=5.0, brewer="xBloom Studio", water_ml=170.0, dripper="Tea")
+    assert hourly([tea], BY_KEY["coffee_used"], ZONE) == []

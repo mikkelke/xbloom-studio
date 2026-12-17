@@ -19,7 +19,8 @@ from custom_components.xbloom.prepare import BrewPreparer, PrepareRefused
 
 
 class _State(SimpleNamespace):
-    pass
+    def __init__(self, **kw):
+        super().__init__(**{"attributes": {}, **kw})
 
 
 class _Hass:
@@ -31,6 +32,7 @@ class _Hass:
             prep.RATIO: "16.0", prep.GRIND: "50.0", prep.IN_RANGE: "on",
             prep.BREW_STATUS: "idle", prep.CONNECT: "off",
         }
+        self.attributes_by_id: dict[str, dict] = {}
         self.calls: list[tuple[str, str, dict]] = []
         self.states = SimpleNamespace(get=self._get)
 
@@ -48,10 +50,22 @@ class _Hass:
     def _get(self, entity_id):
         if entity_id not in self.states_by_id:
             return None
-        return _State(state=self.states_by_id[entity_id])
+        return _State(
+            state=self.states_by_id[entity_id],
+            attributes=self.attributes_by_id.get(entity_id, {}),
+        )
 
     def async_create_task(self, coro):
         return asyncio.get_running_loop().create_task(coro)
+
+
+async def test_a_tea_recipe_is_prepared_without_a_bag(rig_factory):
+    rig = rig_factory(lab=_Lab(bean=None))
+    rig.hass.states_by_id[prep.BAG] = "unknown"
+    rig.hass.attributes_by_id[prep.RECIPE] = {"cup_type": 4}
+    rig.change(prep.RECIPE, "Test Recipe")
+    await rig.settle()
+    assert rig.prepared != []
 
 
 class _Lab:

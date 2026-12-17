@@ -16,6 +16,8 @@ from datetime import datetime, timedelta, tzinfo
 
 from .models import Brew
 
+TEA_DRIPPER = "Tea"
+
 # A brew with no brewer still happened; it is counted under this rather than
 # dropped, so a period's total and its breakdown agree.
 UNKNOWN_BREWER = "other"
@@ -82,21 +84,28 @@ def _when(record: Brew, zone: tzinfo) -> datetime | None:
     return moment(record.brewed_at or record.recorded_at, zone)
 
 
+def is_tea_brew(record: Brew) -> bool:
+    return record.dripper == TEA_DRIPPER
+
+
 def made_coffee(record: Brew) -> bool:
-    """False for a brew stopped once its coffee was ground: used, not made."""
+    """False for tea, and for a brew stopped once its coffee was ground."""
+    if is_tea_brew(record):
+        return False
     return record.review is None or record.review.reason != "stopped_after_grinding"
 
 
 def totals(records: list[Brew], start: datetime, end: datetime) -> Totals:
     zone = start.tzinfo
     inside = [r for r in records if (m := _when(r, zone)) is not None and start <= m < end]
+    coffee = [r for r in inside if not is_tea_brew(r)]
     # Brews count what made coffee; grams count all the coffee used.
-    made = [r for r in inside if made_coffee(r)]
+    made = [r for r in coffee if made_coffee(r)]
     watered = [r.water_ml for r in inside if r.water_ml is not None]
     tools = Counter(r.brewer or UNKNOWN_BREWER for r in made)
     return Totals(
         brews=len(made),
-        coffee_g=float(sum(r.dose_g or 0 for r in inside)),
+        coffee_g=float(sum(r.dose_g or 0 for r in coffee)),
         water_ml=float(sum(watered)),
         brews_with_water=len(watered),
         # Ties go to the name, so the answer does not change between reads.

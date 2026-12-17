@@ -226,3 +226,17 @@ async def test_async_delete_only_removes_matching_id(
     assert [r["id"] for r in recipes] == ["local-aaa", "local-ccc"]
     assert recipes[0]["name"] == "First"
     assert recipes[1]["name"] == "Last"
+
+
+async def test_async_add_gives_a_new_recipe_a_local_id(store: XBloomRecipeStore) -> None:
+    await store.async_add({"name": "Green tea"})
+    recipes = await store.async_load()
+    assert recipes[0]["id"].startswith("local-")
+
+
+async def test_async_add_keeps_the_id_of_the_recipe_it_replaces(store: XBloomRecipeStore) -> None:
+    await store.async_add({"name": "Green tea"})
+    first = (await store.async_load())[0]["id"]
+    await store.async_add({"name": "Green tea", "dose_g": 6})
+    recipes = await store.async_load()
+    assert len(recipes) == 1 and recipes[0]["id"] == first and recipes[0]["dose_g"] == 6

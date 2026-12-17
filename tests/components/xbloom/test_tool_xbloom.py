@@ -374,6 +374,19 @@ async def test_a_brew_without_a_bag_is_refused_while_coffee_lab_is_on():
     assert caught.value.translation_key == "bag_required"
 
 
+async def test_a_tea_is_brewed_without_a_bag():
+    hass = FakeHass(
+        states={"select.xbloom_recipe_select": ("Green tea", {"cup_type": 4})},
+        responses={"list_recipes": {"recipes": [{"name": "Green tea", "cup_type": 4},
+                                                {"name": "Daily", "cup_type": 1}]}},
+    )
+    machine = tool_xbloom.Machine(hass, None, SimpleNamespace(store=None))
+    assert await tool_xbloom._brews_tea(machine, {})
+    assert await tool_xbloom._brews_tea(machine, {"name": "green TEA"})
+    assert not await tool_xbloom._brews_tea(machine, {"name": "Daily"})
+    assert not await tool_xbloom._brews_tea(machine, {"share_url": "https://x"})
+
+
 def test_a_restart_restoring_done_is_not_a_brew():
     from datetime import datetime, timezone
 

@@ -42,6 +42,7 @@ from .coffee_lab.actions import resolve_bean
 from .coffee_lab.lab import CoffeeLab
 from .const import DOMAIN
 from .prepare import changes_from_recipe
+from .tea import is_tea
 from .tool_common import Spec, check_arguments as _check, describe as _describe, fail, refuse
 
 DEFAULT_HISTORY_DAYS = 7
@@ -226,6 +227,20 @@ async def _resolve_recipe_name(machine: Machine, wanted: str) -> str:
         if str(recipe.get("name", "")).lower() == wanted.lower():
             return str(recipe["name"])
     raise await _no_such_recipe(machine, wanted)
+
+
+async def _brews_tea(machine: Machine, args: dict[str, Any]) -> bool:
+    """Whether the recipe this request brews is a tea, which uses no bag."""
+    if _recipe_source(args):
+        return False
+    if args.get("name"):
+        wanted = str(args["name"]).lower()
+        recipe = next(
+            (r for r in await _recipes(machine) if str(r.get("name", "")).lower() == wanted),
+            None,
+        )
+        return is_tea(recipe)
+    return is_tea(machine.attributes("select", "xbloom_recipe_select"))
 
 
 async def _get_recipe(machine: Machine, name: str) -> dict[str, Any]:
@@ -503,10 +518,10 @@ async def prepare_brew(machine: Machine, args: dict[str, Any]) -> dict[str, Any]
         # The same rule as start_brew: the bag is named, never assumed.
         if args.get("unattributed"):
             data["unattributed"] = True
-        else:
-            if not (args.get("bean") or args.get("bean_id")):
-                raise refuse("bag_required")
+        elif args.get("bean") or args.get("bean_id"):
             data["bean_id"] = (await resolve_bean(machine.lab, args)).id
+        elif not await _brews_tea(machine, args):
+            raise refuse("bag_required")
     await machine.call("prepare_brew", data)
     return _preparation(machine)
 
@@ -541,13 +556,13 @@ async def start_brew(machine: Machine, args: dict[str, Any]) -> dict[str, Any]:
         # a bag chosen for an earlier brew.
         if args.get("unattributed"):
             data["unattributed"] = True
-        else:
-            if not (args.get("bean") or args.get("bean_id")):
-                raise refuse("bag_required")
+        elif args.get("bean") or args.get("bean_id"):
             bag = await resolve_bean(machine.lab, args)
             data["bean_id"] = bag.id
             # The bag in use is the one the dashboard should show.
             await machine.lab.async_select(bag.id)
+        elif not await _brews_tea(machine, args):
+            raise refuse("bag_required")
     if prepared:
         # A new recipe or settings are made ready first; otherwise the start
         # takes what is ready, or waits for a preparation still under way.

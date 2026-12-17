@@ -583,42 +583,40 @@ async def async_setup_entry(hass: HomeAssistant, entry: XBloomConfigEntry) -> bo
         if recipe is None:
             return None, recipe_name, None
         saved = recipe
-        if is_tea(recipe):
-            return recipe, recipe_name, saved
+        if not is_tea(recipe):
+            # Per-brew grinder override — does NOT modify the stored recipe.
+            # Grinder choice: an explicit use_preground wins; otherwise fall back to
+            # the switch.xbloom_studio_use_grinder toggle (OFF = pre-ground / skip).
+            if "use_preground" in data:
+                use_preground = bool(data["use_preground"])
+            else:
+                grinder_switch = hass.states.get("switch.xbloom_studio_use_grinder")
+                use_preground = (
+                    grinder_switch is not None and grinder_switch.state == "off"
+                )
+            if use_preground:
+                recipe = {**recipe, "grinder_size_enabled": 2}
+                _LOGGER.info("%s: grinder skipped (pre-ground override)", log_label)
 
-        # Per-brew grinder override — does NOT modify the stored recipe.
-        # Grinder choice: an explicit use_preground wins; otherwise fall back to
-        # the switch.xbloom_studio_use_grinder toggle (OFF = pre-ground / skip).
-        if "use_preground" in data:
-            use_preground = bool(data["use_preground"])
-        else:
-            grinder_switch = hass.states.get("switch.xbloom_studio_use_grinder")
-            use_preground = (
-                grinder_switch is not None and grinder_switch.state == "off"
-            )
-        if use_preground:
-            recipe = {**recipe, "grinder_size_enabled": 2}
-            _LOGGER.info("%s: grinder skipped (pre-ground override)", log_label)
-
-        # Brew-customizer overrides (one-off; never saved). Rescale the resolved
-        # recipe's pours to the requested dose × ratio and override the grind.
-        _ovr_dose = data.get("dose")
-        _ovr_ratio = data.get("ratio")
-        _ovr_grind = data.get("grind_size")
-        if _ovr_dose is not None or _ovr_ratio is not None or _ovr_grind is not None:
-            from xbloom.brew_scale import scale_recipe
-            recipe = scale_recipe(
-                recipe,
-                dose_g=(float(_ovr_dose) if _ovr_dose is not None
-                        else float(recipe.get("dose_g") or 0)),
-                ratio=(float(_ovr_ratio) if _ovr_ratio is not None
-                       else float(recipe.get("water_ratio") or 16)),
-                grind_size=(int(_ovr_grind) if _ovr_grind is not None else None),
-            )
-            _LOGGER.info(
-                "%s: customizer overrides dose=%s ratio=%s grind=%s",
-                log_label, _ovr_dose, _ovr_ratio, _ovr_grind,
-            )
+            # Brew-customizer overrides (one-off; never saved). Rescale the resolved
+            # recipe's pours to the requested dose × ratio and override the grind.
+            _ovr_dose = data.get("dose")
+            _ovr_ratio = data.get("ratio")
+            _ovr_grind = data.get("grind_size")
+            if _ovr_dose is not None or _ovr_ratio is not None or _ovr_grind is not None:
+                from xbloom.brew_scale import scale_recipe
+                recipe = scale_recipe(
+                    recipe,
+                    dose_g=(float(_ovr_dose) if _ovr_dose is not None
+                            else float(recipe.get("dose_g") or 0)),
+                    ratio=(float(_ovr_ratio) if _ovr_ratio is not None
+                           else float(recipe.get("water_ratio") or 16)),
+                    grind_size=(int(_ovr_grind) if _ovr_grind is not None else None),
+                )
+                _LOGGER.info(
+                    "%s: customizer overrides dose=%s ratio=%s grind=%s",
+                    log_label, _ovr_dose, _ovr_ratio, _ovr_grind,
+                )
         if data.get("temperature") is not None:
             recipe = with_first_pour_temperature(recipe, float(data["temperature"]))
             _LOGGER.info("%s: temperature override %s", log_label, data["temperature"])

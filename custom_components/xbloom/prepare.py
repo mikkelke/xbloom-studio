@@ -27,6 +27,8 @@ from homeassistant.core import CALLBACK_TYPE, Event, HomeAssistant, callback
 from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.helpers.event import async_call_later, async_track_state_change_event
 
+from .tea import is_tea
+
 _LOGGER = logging.getLogger(__name__)
 
 RECIPE = "select.xbloom_studio_recipe"
@@ -218,7 +220,11 @@ class BrewPreparer:
         recipe = self._hass.states.get(RECIPE)
         if recipe is None or recipe.state in UNUSABLE:
             return "no_recipe"
-        if self._entry.runtime_data.coffee_lab is not None and not self.unattributed:
+        if (
+            self._entry.runtime_data.coffee_lab is not None
+            and not self.unattributed
+            and not is_tea(dict(recipe.attributes))
+        ):
             bag = self._hass.states.get(BAG)
             if bag is None or bag.state in UNUSABLE:
                 return "no_bag"

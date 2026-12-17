@@ -239,3 +239,21 @@ async def test_brew_standalone_button_waits_for_the_outcome(mock_config_entry) -
     button.hass.services.async_call.assert_awaited_once_with(
         "xbloom", "brew_standalone", {}, blocking=True,
     )
+
+
+async def test_start_brew_without_a_bag_brews_a_tea_but_not_a_coffee(mock_config_entry) -> None:
+    from types import SimpleNamespace
+
+    mock_config_entry.runtime_data = SimpleNamespace(coffee_lab=SimpleNamespace(active_bean_id=None))
+    button = XBloomStartBrewButton(MagicMock(), mock_config_entry)
+    button.hass = MagicMock()
+    button.hass.services.async_call = AsyncMock()
+    select_state = MagicMock(state="Green tea", attributes={"cup_type": 4})
+    button.hass.states.get = MagicMock(
+        side_effect=lambda eid: {"select.xbloom_studio_recipe": select_state}.get(eid)
+    )
+    await button.async_press()
+    button.hass.services.async_call.assert_awaited_once()
+    select_state.attributes = {"cup_type": 1}
+    with pytest.raises(Exception):
+        await button.async_press()
