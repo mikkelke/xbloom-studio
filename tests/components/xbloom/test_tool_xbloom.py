@@ -514,3 +514,18 @@ async def test_the_assistant_is_told_what_differs_from_the_saved_recipe():
     assert facts["preparation"]["changed_from_recipe"] == {
         "dose": {"saved": 20, "now": 18.0}, "water": {"saved": 320, "now": 288},
     }
+
+
+async def test_a_tea_is_reported_as_saved_whatever_the_coffee_sliders_say():
+    hass = FakeHass(states={
+        "select.xbloom_recipe_select": ("Green tea", {
+            "cup_type": 4, "dose_g": 5, "water_ratio": 34, "grinder_size": 0, "grinder_size_enabled": 2,
+        }),
+        "binary_sensor.xbloom_recipe_ready": "on",
+        "number.xbloom_brew_dose": "15.0",
+        "number.xbloom_brew_ratio": "16.0",
+        "number.xbloom_brew_grind": "50.0",
+        "switch.xbloom_use_grinder": "on",
+    })
+    facts = await ACTIONS["brew_status"].run(_machine(hass), {})
+    assert facts["preparation"] == {"state": "ready", "recipe": "Green tea"}

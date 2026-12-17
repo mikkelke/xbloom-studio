@@ -205,6 +205,23 @@ def test_every_refusal_has_a_message_in_each_language():
             assert messages[f"refused_{reason}"]["message"], (name, reason)
 
 
+def test_every_named_preparation_failure_has_an_announcement():
+    import pathlib
+    import re
+
+    from xbloom import spec
+
+    root = pathlib.Path(__file__).parents[3] / "custom_components" / "xbloom"
+    source = (root / "__init__.py").read_text()
+    codes = set(re.findall(r'_not_prepared\(\s*"(\w+)"', source))
+    codes |= set(re.findall(r'"(\w+)" if isinstance\(err, CommandUnanswered\) else "(\w+)"', source)[0])
+    codes |= set(spec.REPLY_REFUSALS.values())
+    blueprint = (root / "blueprints" / "live_control_announce.yaml").read_text()
+    announced = set(re.findall(r"^\s*'(\w+)': \('", blueprint, re.MULTILINE))
+    assert "invalid_recipe" in codes
+    assert codes <= announced, codes - announced
+
+
 async def test_cancel_brew_goes_over_the_held_session():
     # Cancel Brew pressed with Connect on opened its own link, and the session
     # it tore down ended itself as a lost connection.

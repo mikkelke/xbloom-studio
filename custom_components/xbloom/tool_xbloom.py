@@ -481,18 +481,20 @@ def _preparation(machine: Machine) -> dict[str, Any]:
     ready = machine.state("binary_sensor", "xbloom_recipe_ready") == "on"
     attrs = machine.attributes("binary_sensor", "xbloom_recipe_ready")
     facts: dict[str, Any] = {"recipe": recipe}
-    for key, unique_id in _PICKED:
-        value = machine.state("number", unique_id)
-        if value is not None:
-            facts[key] = int(float(value)) if key == "grind_size" else float(value)
-    facts["use_grinder"] = machine.state("switch", "xbloom_use_grinder") != "off"
-    # What this brew changes from the saved recipe, so the assistant can say so.
-    changed = changes_from_recipe(
-        machine.attributes("select", "xbloom_recipe_select"),
-        facts.get("dose"), facts.get("ratio"), facts.get("grind_size"), facts["use_grinder"],
-    )
-    if changed:
-        facts["changed_from_recipe"] = changed
+    saved = machine.attributes("select", "xbloom_recipe_select")
+    # A tea is sent as saved; the coffee sliders and grinder do not apply to it.
+    if not is_tea(saved):
+        for key, unique_id in _PICKED:
+            value = machine.state("number", unique_id)
+            if value is not None:
+                facts[key] = int(float(value)) if key == "grind_size" else float(value)
+        facts["use_grinder"] = machine.state("switch", "xbloom_use_grinder") != "off"
+        # What this brew changes from the saved recipe, so the assistant can say so.
+        changed = changes_from_recipe(
+            saved, facts.get("dose"), facts.get("ratio"), facts.get("grind_size"), facts["use_grinder"],
+        )
+        if changed:
+            facts["changed_from_recipe"] = changed
     if machine.lab is not None:
         facts["bag"] = machine.state("select", "xbloom_coffee_lab_active_bag")
     if ready:

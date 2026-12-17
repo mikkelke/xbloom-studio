@@ -130,6 +130,7 @@ variables:
     {%- set reasons = {
       'machine_not_found': ('the device could not be found', 'تعذر العثور على الجهاز'),
       'bluetooth_error': ('the Bluetooth connection failed', 'فشل الاتصال عبر البلوتوث'),
+      'invalid_recipe': ('the recipe is not valid', 'الوصفة غير صالحة'),
       'machine_busy': ('the machine is busy', 'الآلة مشغولة'),
       'not_ready': ('the machine is not ready after a power cut', 'الآلة غير جاهزة بعد انقطاع الكهرباء'),
       'restore_incomplete': ('the machine has not finished recovering', 'لم تكمل الآلة استعادة حالتها'),
