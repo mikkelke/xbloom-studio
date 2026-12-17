@@ -225,6 +225,7 @@ async def test_start_brew_without_an_answer_is_pending_not_started():
     ("machine_not_found", "machine_unreachable"),
     ("bluetooth_error", "connection_failed"),
     ("not_configured", "not_configured"),
+    ("bag_required", "bag_required"),
     ("something_new", "brew_not_started"),
 ])
 def test_every_failure_reason_has_a_message(reason, key):
@@ -392,7 +393,7 @@ async def test_bagless_link_requires_the_actual_shared_recipe_to_be_tea(source):
                     on_call=lambda h, svc: h.fire("xbloom_brew_started", {"run_id": "r1"}))
     machine = tool_xbloom.Machine(hass, None, SimpleNamespace(store=None))
     await ACTIONS["start_brew"].run(machine, source)
-    assert hass.calls == [("xbloom", "start_brew", {**source, "tea_only": True})]
+    assert hass.calls == [("xbloom", "start_brew", {**source, "refuse_coffee": True})]
 
 
 def test_a_restart_restoring_done_is_not_a_brew():

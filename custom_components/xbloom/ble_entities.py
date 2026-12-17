@@ -383,7 +383,7 @@ class XBloomBrewStatusBleSensor(RestoreSensor, SensorEntity):
                 # A brew Home Assistant starts is a recipe brew wherever the
                 # machine was last seen — it closes any Connect session first.
                 self._on_module_screen = False
-            self._attr_extra_state_attributes = {}
+                self._attr_extra_state_attributes = {}
             if phase == "started" and self._attr_native_value != "idle":
                 # Reset to idle at the start of a new brew so subscribers see
                 # the transition — covers a prior "done" as well as a stale
@@ -814,6 +814,7 @@ class XBloomBrewEventBleEntity(EventEntity):
             if cmd == CMD_ENJOY:
                 _done(self._last_recipe_name, self._tea)
 
+        @callback
         def _done(name: str | None, tea: bool) -> None:
             if self._brew_done_fired:
                 return
@@ -856,7 +857,6 @@ class XBloomBrewEventBleEntity(EventEntity):
             if phase == "ended":
                 _release_water_latch()
                 self._tea = False
-                self._last_recipe_name = None
             # Reset both latches at the start of each brew
             if phase == "started":
                 self._brew_started_fired = False

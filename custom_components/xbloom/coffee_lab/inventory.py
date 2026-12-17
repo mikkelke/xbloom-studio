@@ -15,7 +15,6 @@ from typing import Any
 
 from xbloom import spec
 
-from ..tea import is_tea
 from .models import Bean
 
 # At or below this, a bag has nothing a normal brew could use. Not zero: 3 g
@@ -91,7 +90,7 @@ def decide_consumption(
     # that was never going to take from one.
     if is_xpod(cup_type):
         return Skip("xpod", record_brew=True)
-    if is_tea({"cup_type": cup_type}):
+    if _cup_is(cup_type, "tea"):
         return Skip("tea", record_brew=True)
 
     # Said at the start to come from no bag. Recorded, and never flagged as a

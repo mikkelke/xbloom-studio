@@ -462,6 +462,8 @@ def _brew_failure(data: dict[str, Any]) -> HomeAssistantError:
         return fail("connection_failed", error=data.get("error") or "")
     if reason == "not_configured":
         return fail("not_configured")
+    if reason == "bag_required":
+        return refuse("bag_required")
     if reason == "machine_not_found":
         return fail("machine_unreachable")
     return fail("brew_not_started", reason=reason)
@@ -563,7 +565,7 @@ async def start_brew(machine: Machine, args: dict[str, Any]) -> dict[str, Any]:
             await machine.lab.async_select(bag.id)
         elif not prepared:
             # Only the service knows the cup type of the link it actually brews.
-            data["tea_only"] = True
+            data["refuse_coffee"] = True
         elif not await _brews_tea(machine, args):
             raise refuse("bag_required")
     if prepared:

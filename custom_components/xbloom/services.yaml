@@ -13,6 +13,11 @@ start_brew:
       required: false
       selector:
         text:
+    refuse_coffee:
+      required: false
+      default: false
+      selector:
+        boolean:
     use_preground:
       required: false
       default: false

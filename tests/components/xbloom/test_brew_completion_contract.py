@@ -611,8 +611,6 @@ async def test_the_bag_is_the_one_picked_when_the_brew_was_asked_for():
 
 
 async def test_only_shared_tea_can_skip_the_tool_bag_requirement():
-    from homeassistant.exceptions import HomeAssistantError
-
     hass, entry = _make_hass(), _Entry()
     with patch("custom_components.xbloom._resolve_ble_device",
                AsyncMock(return_value=MagicMock(address="AA:BB:CC:DD:EE:FF"))), \
@@ -620,10 +618,9 @@ async def test_only_shared_tea_can_skip_the_tool_bag_requirement():
         handlers = await _setup_and_get_handlers(hass, entry)
         lookup = AsyncMock(side_effect=[_RECIPE, _TEA])
         entry.runtime_data.client.get_recipe_by_share_id = lookup
-        call = MagicMock(data={"share_id": "shared", "tea_only": True})
-        with pytest.raises(HomeAssistantError) as caught:
-            await handlers["start_brew"](call)
-        assert caught.value.translation_key == "bag_required"
+        call = MagicMock(data={"share_id": "shared", "refuse_coffee": True})
+        await handlers["start_brew"](call)
+        assert [e["reason"] for e in _fired(hass, "xbloom_brew_failed")] == ["bag_required"]
         assert not entry.tasks
         await handlers["start_brew"](call)
         await entry.tasks[0]
