@@ -8,11 +8,11 @@ ready got the wrong answer.
 
 The completion contract now settles that question, so the sensor follows it.
 """
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
-from custom_components.xbloom.ble_entities import XBloomBrewStatusBleSensor
+from custom_components.xbloom.ble_entities import XBloomBrewStatusBleSensor, signal_brew_lifecycle
 
 
 def _make_sensor():
@@ -92,4 +92,20 @@ async def test_a_brew_started_on_the_machine_after_a_tea_is_not_tea():
     await sensor.async_added_to_hass()
     listeners["xbloom_brew_started"](MagicMock(data={"cup_type": 4}))
     listeners["xbloom_machine_brew_started"](MagicMock(data={}))
+    assert "is_tea" not in sensor._attr_extra_state_attributes
+
+
+@pytest.mark.asyncio
+async def test_a_brew_that_ends_clears_the_tea_flag():
+    sensor, listeners = _make_sensor()
+    signals = {}
+
+    def _connect(hass, signal, handler):
+        signals[signal] = handler
+        return lambda: None
+
+    with patch("custom_components.xbloom.ble_entities.async_dispatcher_connect", _connect):
+        await sensor.async_added_to_hass()
+    listeners["xbloom_brew_started"](MagicMock(data={"cup_type": 4}))
+    signals[signal_brew_lifecycle("test_entry")]("ended")
     assert "is_tea" not in sensor._attr_extra_state_attributes

@@ -72,6 +72,11 @@ def is_xpod(cup_type: Any) -> bool:
     return _cup_is(cup_type, "xpod")
 
 
+def is_tea_cup(cup_type: Any) -> bool:
+    """Whether the brew was tea through the tea insert: no coffee at all."""
+    return _cup_is(cup_type, "tea")
+
+
 def decide_consumption(
     *,
     bean: Bean | None,
@@ -90,7 +95,7 @@ def decide_consumption(
     # that was never going to take from one.
     if is_xpod(cup_type):
         return Skip("xpod", record_brew=True)
-    if _cup_is(cup_type, "tea"):
+    if is_tea_cup(cup_type):
         return Skip("tea", record_brew=True)
 
     # Said at the start to come from no bag. Recorded, and never flagged as a

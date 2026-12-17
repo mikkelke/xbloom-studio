@@ -933,7 +933,7 @@ INTRO = (
 
 # Said of start_brew only while Coffee Lab is on.
 BAG_RULE = (
-    "Coffee Lab is on: for coffee, start_brew also needs the bag the coffee comes from — "
+    "Coffee Lab is on: start_brew also needs the bag the coffee comes from — "
     "bean (its name) or bean_id — or unattributed=true for a brew from no bag, "
     "such as an xPod. The bag is counted when the brew completes."
 )

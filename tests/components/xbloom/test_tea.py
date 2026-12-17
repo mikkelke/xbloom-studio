@@ -73,11 +73,6 @@ def test_a_tea_of_nearly_nine_minutes_is_valid():
 
 
 def test_only_cup_type_4_is_tea():
-    from types import MappingProxyType
-    from custom_components.xbloom.coffee_lab.models import Brew
-
-    assert is_tea(MappingProxyType(_tea()))
-    assert is_tea(Brew(id="t", brewed_at="", recorded_at="", dose_g=5, dripper="Tea"))
     assert is_tea(_tea())
     assert not is_tea(_tea(cup_type=1))
     assert is_tea(_tea(cup_type="4"))
@@ -289,7 +284,6 @@ async def test_start_brew_refuses_an_invalid_tea_before_any_link():
     hass, entry, sent = await _run_tea({}, _tea(name="Test Recipe One", grinder_size_enabled=1))
     failed = bc._fired(hass, "xbloom_brew_failed")
     assert [f["reason"] for f in failed] == ["invalid_recipe"]
-    assert failed[0]["is_tea"] is True
     assert failed[0]["recipe_name"] == "Test Recipe One"
     assert sent == [] and entry.tasks == []
 

@@ -383,7 +383,7 @@ class XBloomBrewStatusBleSensor(RestoreSensor, SensorEntity):
                 # A brew Home Assistant starts is a recipe brew wherever the
                 # machine was last seen — it closes any Connect session first.
                 self._on_module_screen = False
-                self._attr_extra_state_attributes = {}
+            self._attr_extra_state_attributes = {}
             if phase == "started" and self._attr_native_value != "idle":
                 # Reset to idle at the start of a new brew so subscribers see
                 # the transition — covers a prior "done" as well as a stale

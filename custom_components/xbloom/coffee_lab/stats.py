@@ -14,8 +14,9 @@ from collections import Counter
 from dataclasses import dataclass
 from datetime import datetime, timedelta, tzinfo
 
-from ..tea import is_tea
 from .models import Brew
+
+TEA_DRIPPER = "Tea"
 
 # A brew with no brewer still happened; it is counted under this rather than
 # dropped, so a period's total and its breakdown agree.
@@ -83,9 +84,13 @@ def _when(record: Brew, zone: tzinfo) -> datetime | None:
     return moment(record.brewed_at or record.recorded_at, zone)
 
 
+def is_tea_brew(record: Brew) -> bool:
+    return record.dripper == TEA_DRIPPER
+
+
 def made_coffee(record: Brew) -> bool:
     """False for tea, and for a brew stopped once its coffee was ground."""
-    if is_tea(record):
+    if is_tea_brew(record):
         return False
     return record.review is None or record.review.reason != "stopped_after_grinding"
 
@@ -93,7 +98,7 @@ def made_coffee(record: Brew) -> bool:
 def totals(records: list[Brew], start: datetime, end: datetime) -> Totals:
     zone = start.tzinfo
     inside = [r for r in records if (m := _when(r, zone)) is not None and start <= m < end]
-    coffee = [r for r in inside if not is_tea(r)]
+    coffee = [r for r in inside if not is_tea_brew(r)]
     # Brews count what made coffee; grams count all the coffee used.
     made = [r for r in coffee if made_coffee(r)]
     watered = [r.water_ml for r in coffee if r.water_ml is not None]
