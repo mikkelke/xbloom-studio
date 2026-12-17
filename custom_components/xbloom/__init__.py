@@ -644,6 +644,14 @@ async def async_setup_entry(hass: HomeAssistant, entry: XBloomConfigEntry) -> bo
             error.not_prepared = {"reason": reason, "recipe_name": recipe_name}
             return error
 
+        try:
+            wired = wire_recipe(recipe)
+        except ValueError as err:
+            raise _not_prepared("invalid_recipe", HomeAssistantError(
+                translation_domain=DOMAIN, translation_key="recipe_not_prepared",
+                translation_placeholders={"reason": str(err)},
+            )) from err
+
         session = held_session(entry)
         if session is None:
             # Wait for the session to say it is ready: it takes the link
@@ -678,7 +686,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: XBloomConfigEntry) -> bo
             return None
         brew_session["prepared"] = None
         try:
-            await session.send_prepare(wire_recipe(recipe))
+            await session.send_prepare(wired)
         except CommandRefused as err:
             raise _not_prepared(err.reason, _refused(err)) from err
         except Exception as err:  # noqa: BLE001 — unanswered, or the link failing
@@ -1742,11 +1750,10 @@ async def async_setup_entry(hass: HomeAssistant, entry: XBloomConfigEntry) -> bo
         try:
             packet = packet_slot_write(slot_index, wire_recipe(recipe), scale_on=scale_on)
         except Exception as err:  # noqa: BLE001
-            _LOGGER.error(
-                "xbloom.write_slot: failed to encode slot packet for '%s': %s",
-                recipe_name, err,
-            )
-            return
+            raise HomeAssistantError(
+                translation_domain=DOMAIN, translation_key="recipe_not_prepared",
+                translation_placeholders={"reason": str(err) or type(err).__name__},
+            ) from err
 
         # While Connect holds the link the write goes over it: a second link
         # would tear the session down.

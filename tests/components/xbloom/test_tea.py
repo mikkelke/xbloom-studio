@@ -290,3 +290,38 @@ async def test_write_slot_stores_the_tea_with_the_grinder_zeroed():
     assert session.sent == ["write_slot"]
     assert len(written) == 1
     assert (written[0]["dose_g"], written[0]["grinder_size"], written[0]["rpm"]) == (7, 0, 0)
+
+
+async def test_a_tea_the_rules_refuse_is_never_prepared_and_says_why():
+    from unittest.mock import patch
+
+    from homeassistant.exceptions import HomeAssistantError
+
+    from . import test_brew_completion_contract as bc
+    from . import test_held_session as hs
+
+    session = hs._PreparingSession()
+    with patch.object(bc, "_RECIPE", _tea(name="Test Recipe One", pour_count=3)):
+        _, entry, _ = await hs._handlers_with(session, hass=hs._make_hass())
+    with hs._machine_in_range(), pytest.raises(HomeAssistantError) as err:
+        await entry.runtime_data.preparer._prepare({})
+    assert err.value.translation_key == "recipe_not_prepared"
+    assert err.value.not_prepared == {"reason": "invalid_recipe", "recipe_name": "Test Recipe One"}
+    assert "prepare" not in session.sent
+
+
+async def test_a_tea_the_rules_refuse_is_never_written_to_a_slot():
+    from unittest.mock import patch
+
+    from homeassistant.exceptions import HomeAssistantError
+
+    from . import test_brew_completion_contract as bc
+    from . import test_held_session as hs
+
+    session = hs._Session()
+    with patch.object(bc, "_RECIPE", _tea(name="Test Recipe One", pour_count=3)):
+        _, _, handlers = await hs._handlers_with(session)
+    with hs._machine_in_range(), pytest.raises(HomeAssistantError) as err:
+        await handlers["write_slot"](MagicMock(data={"slot": "A", "recipe_name": "Test Recipe One"}))
+    assert err.value.translation_key == "recipe_not_prepared"
+    assert session.sent == []
