@@ -231,6 +231,8 @@ async def _resolve_recipe_name(machine: Machine, wanted: str) -> str:
 
 async def _brews_tea(machine: Machine, args: dict[str, Any]) -> bool:
     """Whether the recipe this request brews is a tea, which uses no bag."""
+    if _recipe_source(args):
+        return False
     if args.get("name"):
         wanted = str(args["name"]).lower()
         recipe = next(
@@ -462,8 +464,6 @@ def _brew_failure(data: dict[str, Any]) -> HomeAssistantError:
         return fail("connection_failed", error=data.get("error") or "")
     if reason == "not_configured":
         return fail("not_configured")
-    if reason == "bag_required":
-        return refuse("bag_required")
     if reason == "machine_not_found":
         return fail("machine_unreachable")
     return fail("brew_not_started", reason=reason)
@@ -563,9 +563,6 @@ async def start_brew(machine: Machine, args: dict[str, Any]) -> dict[str, Any]:
             data["bean_id"] = bag.id
             # The bag in use is the one the dashboard should show.
             await machine.lab.async_select(bag.id)
-        elif not prepared:
-            # Only the service knows the cup type of the link it actually brews.
-            data["refuse_coffee"] = True
         elif not await _brews_tea(machine, args):
             raise refuse("bag_required")
     if prepared:

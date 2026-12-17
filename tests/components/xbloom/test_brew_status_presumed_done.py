@@ -84,3 +84,12 @@ async def test_simple_announcement_knows_the_drink():
     assert sensor._attr_extra_state_attributes["is_tea"] is True
     listeners["xbloom_brew_started"](MagicMock(data={"cup_type": 2}))
     assert "is_tea" not in sensor._attr_extra_state_attributes
+
+
+@pytest.mark.asyncio
+async def test_a_brew_started_on_the_machine_after_a_tea_is_not_tea():
+    sensor, listeners = _make_sensor()
+    await sensor.async_added_to_hass()
+    listeners["xbloom_brew_started"](MagicMock(data={"cup_type": 4}))
+    listeners["xbloom_machine_brew_started"](MagicMock(data={}))
+    assert "is_tea" not in sensor._attr_extra_state_attributes

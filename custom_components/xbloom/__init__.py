@@ -915,9 +915,6 @@ async def async_setup_entry(hass: HomeAssistant, entry: XBloomConfigEntry) -> bo
             meta["is_tea"] = True
             for key in ("bean_id", "bean_name", "unattributed"):
                 meta.pop(key, None)
-        elif data.get("refuse_coffee"):
-            _fire_failed("bag_required", recipe_name)
-            return {"run_id": meta["run_id"]}
         try:
             wired = wire_recipe(recipe)
         except ValueError as err:
@@ -1887,7 +1884,6 @@ async def async_setup_entry(hass: HomeAssistant, entry: XBloomConfigEntry) -> bo
             vol.Optional("recipe_name"): str,
             vol.Optional("share_url"): str,
             vol.Optional("share_id"): str,
-            vol.Optional("refuse_coffee"): bool,
             vol.Optional("use_preground"): bool,
             # Brew-customizer one-off overrides (scale pours to dose×ratio).
             vol.Optional("dose"): vol.Coerce(float),

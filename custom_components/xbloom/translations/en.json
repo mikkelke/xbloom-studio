@@ -989,10 +989,6 @@
           "name": "Share ID",
           "description": "Just the id token (the value after `?id=` in a share URL)."
         },
-        "refuse_coffee": {
-          "name": "Refuse coffee",
-          "description": "Refuse the brew if the recipe turns out to be coffee. A tea needs no bag, so a caller with no bag can still brew a shared tea."
-        },
         "use_preground": {
           "name": "Use pre-ground coffee",
           "description": "Skip the grinder and go straight to pouring, for this brew only. The recipe's grind settings are not changed. Handy with pre-ground coffee or an external grinder."

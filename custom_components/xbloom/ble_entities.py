@@ -402,6 +402,9 @@ class XBloomBrewStatusBleSensor(RestoreSensor, SensorEntity):
             self._attr_extra_state_attributes = {"is_tea": True} if is_tea(event.data) else {}
 
         self.async_on_remove(self.hass.bus.async_listen("xbloom_brew_started", _set_drink))
+        self.async_on_remove(
+            self.hass.bus.async_listen("xbloom_machine_brew_started", _set_drink)
+        )
 
         @callback
         def _on_completed(event) -> None:
