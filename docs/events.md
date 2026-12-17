@@ -20,6 +20,9 @@ returns it when asked for a response. Give `start_brew` a `context` — any valu
 route the outcome to whoever started the brew. Events are kept in Home
 Assistant's history, and so is a `context` sent with one.
 
+A tea brew's events also carry `is_tea: true` and the recipe's `cup_type`, and
+no bean fields, so an announcement can say tea rather than coffee.
+
 `by` on a stop is `machine` (stopped on the machine itself), `home_assistant`
 (Cancel Brew, or the `stop_brew` action) or `superseded` (a new brew replaced
 one still running). A machine that stops over a fault it cannot brew through —
