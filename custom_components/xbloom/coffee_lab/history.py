@@ -20,9 +20,10 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.event import async_call_later
 from homeassistant.util import dt as dt_util
 
+from ..tea import is_tea
 from .lab import XBLOOM_BREWER, CoffeeLab
 from .models import Brew
-from .stats import is_tea_brew, made_coffee, moment
+from .stats import made_coffee, moment
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -48,8 +49,8 @@ SERIES = (
            lambda b: 1.0 if made_coffee(b) and b.brewer != XBLOOM_BREWER else 0.0),
     # Grams count every brew's coffee, a brew stopped after grinding included:
     # the coffee was used, as in the period totals.
-    Series("coffee_used", "Coffee used", "g", "mass", lambda b: 0.0 if is_tea_brew(b) else float(b.dose_g or 0)),
-    Series("water_brewed", "Water brewed", "mL", "volume", lambda b: 0.0 if is_tea_brew(b) else float(b.water_ml or 0)),
+    Series("coffee_used", "Coffee used", "g", "mass", lambda b: 0.0 if is_tea(b) else float(b.dose_g or 0)),
+    Series("water_brewed", "Water brewed", "mL", "volume", lambda b: 0.0 if is_tea(b) else float(b.water_ml or 0)),
 )
 
 

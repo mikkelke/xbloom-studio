@@ -119,3 +119,19 @@ async def test_latch_resets_from_machine_frames_not_only_the_ha_task():
         bus["xbloom_brew_completed"](MagicMock(data={"outcome": "presumed"}))
 
         assert _fired(ent).count("brew_done") == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("presumed", [False, True])
+async def test_tea_is_announced_only_for_the_brew_that_used_it(presumed):
+    async with _entity() as (ent, bus, on_event, lifecycle):
+        recipe = {"cup_type": "4", "recipe_name": "Sencha"}
+        if presumed:
+            bus["xbloom_brew_completed"](MagicMock(data={**recipe, "outcome": "presumed"}))
+        else:
+            bus["xbloom_brew_started"](MagicMock(data=recipe))
+            on_event({"cmd": CMD_ENJOY})
+        assert ent._trigger_event.call_args.args == ("brew_done", {"recipe_name": "Sencha", "is_tea": True})
+        lifecycle("started")
+        on_event({"cmd": CMD_ENJOY})
+        assert "is_tea" not in ent._trigger_event.call_args.args[1]

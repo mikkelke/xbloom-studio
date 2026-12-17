@@ -8,6 +8,7 @@ do not apply to it.
 from __future__ import annotations
 
 import math
+from collections.abc import Mapping
 
 from xbloom import spec
 from xbloom.ble import _gate_consistent_volumes
@@ -32,8 +33,9 @@ def _int(value) -> bool:
 
 
 def is_tea(recipe) -> bool:
-    if not isinstance(recipe, dict):
-        return False
+    if not isinstance(recipe, Mapping):
+        # Coffee Lab stores the dripper label instead of the cup number.
+        return getattr(recipe, "dripper", None) == spec.CUP_API_TO_LABEL[TEA_CUP]
     try:
         return int(recipe.get("cup_type")) == TEA_CUP
     except (TypeError, ValueError, OverflowError):

@@ -231,8 +231,6 @@ async def _resolve_recipe_name(machine: Machine, wanted: str) -> str:
 
 async def _brews_tea(machine: Machine, args: dict[str, Any]) -> bool:
     """Whether the recipe this request brews is a tea, which uses no bag."""
-    if _recipe_source(args):
-        return False
     if args.get("name"):
         wanted = str(args["name"]).lower()
         recipe = next(
@@ -563,6 +561,9 @@ async def start_brew(machine: Machine, args: dict[str, Any]) -> dict[str, Any]:
             data["bean_id"] = bag.id
             # The bag in use is the one the dashboard should show.
             await machine.lab.async_select(bag.id)
+        elif not prepared:
+            # Only the service knows the cup type of the link it actually brews.
+            data["tea_only"] = True
         elif not await _brews_tea(machine, args):
             raise refuse("bag_required")
     if prepared:
@@ -933,7 +934,7 @@ INTRO = (
 
 # Said of start_brew only while Coffee Lab is on.
 BAG_RULE = (
-    "Coffee Lab is on: start_brew also needs the bag the coffee comes from — "
+    "Coffee Lab is on: for coffee, start_brew also needs the bag the coffee comes from — "
     "bean (its name) or bean_id — or unattributed=true for a brew from no bag, "
     "such as an xPod. The bag is counted when the brew completes."
 )

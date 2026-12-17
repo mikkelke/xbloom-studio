@@ -867,10 +867,6 @@ async def async_setup_entry(hass: HomeAssistant, entry: XBloomConfigEntry) -> bo
                     "callback_target_unknown", target=target,
                     targets=", ".join(sorted(callbacks.targets)),
                 )
-            callbacks.arm(
-                meta["run_id"], target, meta.get("context"),
-                bool(data.get("notify_progress")),
-            )
 
         # Coffee Lab: the bag is fixed now, as the brew starts. Choosing another
         # bag while it runs must not recharge this brew to it.
@@ -894,6 +890,24 @@ async def async_setup_entry(hass: HomeAssistant, entry: XBloomConfigEntry) -> bo
                 {"reason": reason, "recipe_name": recipe_name, **meta, **extra},
             )
 
+        if adopted is not None:
+            recipe, recipe_name = adopted
+        else:
+            recipe, recipe_name, _saved = await _brew_recipe(data, "xbloom.start_brew")
+        tea = is_tea(recipe)
+        if data.get("tea_only") and recipe is not None and not tea:
+            raise refuse("bag_required")
+        if target:
+            callbacks.arm(
+                meta["run_id"], target, meta.get("context"),
+                bool(data.get("notify_progress")),
+            )
+
+        if tea:
+            meta["cup_type"] = recipe["cup_type"]
+            meta["is_tea"] = True
+            for key in ("bean_id", "bean_name", "unattributed"):
+                meta.pop(key, None)
         ble_name = _resolve_ble_name(entry)
         if not ble_name:
             _LOGGER.error(
@@ -902,10 +916,6 @@ async def async_setup_entry(hass: HomeAssistant, entry: XBloomConfigEntry) -> bo
             _fire_failed("not_configured", data.get("recipe_name"))
             return {"run_id": meta["run_id"]}
 
-        if adopted is not None:
-            recipe, recipe_name = adopted
-        else:
-            recipe, recipe_name, _saved = await _brew_recipe(data, "xbloom.start_brew")
         if recipe is None:
             _fire_failed("recipe_not_found", data.get("recipe_name"))
             return {"run_id": meta["run_id"]}
@@ -915,10 +925,6 @@ async def async_setup_entry(hass: HomeAssistant, entry: XBloomConfigEntry) -> bo
             _LOGGER.error("xbloom.start_brew: '%s' not started — %s", recipe_name, err)
             _fire_failed("invalid_recipe", recipe_name, error=str(err))
             return {"run_id": meta["run_id"]}
-        tea = is_tea(recipe)
-        if tea:
-            for key in ("bean_id", "bean_name", "unattributed"):
-                meta.pop(key, None)
 
         # Set when the machine reports it has stopped brewing. This is the
         # signal that survives when RD_ENJOY does not.
@@ -1882,6 +1888,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: XBloomConfigEntry) -> bo
             vol.Optional("recipe_name"): str,
             vol.Optional("share_url"): str,
             vol.Optional("share_id"): str,
+            vol.Optional("tea_only"): bool,
             vol.Optional("use_preground"): bool,
             # Brew-customizer one-off overrides (scale pours to dose×ratio).
             vol.Optional("dose"): vol.Coerce(float),

@@ -186,35 +186,40 @@ variables:
   nearby_speakers_input: !input progress_speakers
   nearby_speakers: >-
     {{ nearby_speakers_input if nearby_speakers_input | length > 0 else all_speakers }}
+  tea: >-
+    {{ (trigger.id in ['done_simple', 'done_recipe'] and trigger.to_state.attributes.get('is_tea', false))
+       or (trigger.id in ['started', 'failed'] and trigger.event.data.get('is_tea', false)) }}
+  drink: "{{ 'tea' if tea else 'coffee' }}"
+  drink_ar: "{{ 'شايك' if tea else 'قهوتك' }}"
   # Everything the automation might say, resolved to one line. An empty result
   # means "this trigger should not announce" and the condition below drops it —
   # which keeps the delivery block a single action instead of one per branch.
   message: >-
     {%- if trigger.id == 'started' -%}
       {%- if lang == 'ar' -%}
-        {%- if announce_recipe and recipe_name %}بدأ تحضير {{ recipe_name }}{% else %}بدأ تحضير قهوتك{% endif -%}
+        {%- if announce_recipe and recipe_name %}بدأ تحضير {{ recipe_name }}{% else %}بدأ تحضير {{ drink_ar }}{% endif -%}
       {%- else -%}
-        {%- if announce_recipe and recipe_name %}Started preparing {{ recipe_name }}{% else %}Starting your coffee{% endif -%}
+        {%- if announce_recipe and recipe_name %}Started preparing {{ recipe_name }}{% else %}Starting your {{ drink }}{% endif -%}
       {%- endif -%}
     {%- elif trigger.id == 'pouring' -%}
       {%- if lang == 'ar' %}بدأ الصب{% else %}Pouring started{% endif -%}
     {%- elif trigger.id == 'done_simple' and not announce_recipe -%}
-      {%- if lang == 'ar' %}قهوتك جاهزة{% else %}Your coffee is ready{% endif -%}
+      {%- if lang == 'ar' %}{{ 'شايك جاهز' if tea else 'قهوتك جاهزة' }}{% else %}Your {{ drink }} is ready{% endif -%}
     {%- elif trigger.id == 'done_recipe' and announce_recipe
             and trigger.to_state.attributes.get('event_type') == 'brew_done' -%}
       {%- if lang == 'ar' -%}
-        {%- if recipe_name %}انتهى تحضير {{ recipe_name }}{% else %}انتهى تحضير قهوتك{% endif -%}
+        {%- if recipe_name %}انتهى تحضير {{ recipe_name }}{% else %}انتهى تحضير {{ drink_ar }}{% endif -%}
       {%- else -%}
-        {%- if recipe_name %}Finished preparing {{ recipe_name }}{% else %}Your coffee is ready{% endif -%}
+        {%- if recipe_name %}Finished preparing {{ recipe_name }}{% else %}Your {{ drink }} is ready{% endif -%}
       {%- endif -%}
     {#- An empty grinder is the machine's own fault: the fault blueprint speaks
         it the moment the machine reports it, so saying it again here as a
         failed brew would announce one empty hopper twice. -#}
     {%- elif trigger.id == 'failed' and trigger.event.data.get('reason') != 'no_beans' -%}
       {%- if lang == 'ar' -%}
-        {%- if announce_recipe and recipe_name %}تعذر تحضير {{ recipe_name }}، {{ failure }}{% else %}تعذر تحضير قهوتك، {{ failure }}{% endif -%}
+        {%- if announce_recipe and recipe_name %}تعذر تحضير {{ recipe_name }}، {{ failure }}{% else %}تعذر تحضير {{ drink_ar }}، {{ failure }}{% endif -%}
       {%- else -%}
-        {%- if announce_recipe and recipe_name %}Could not brew {{ recipe_name }}: {{ failure }}{% else %}Could not brew your coffee: {{ failure }}{% endif -%}
+        {%- if announce_recipe and recipe_name %}Could not brew {{ recipe_name }}: {{ failure }}{% else %}Could not brew your {{ drink }}: {{ failure }}{% endif -%}
       {%- endif -%}
     {%- elif trigger.id == 'machine_started' -%}
       {%- if lang == 'ar' %}بدأ التحضير{% else %}Brew started{% endif -%}
@@ -268,9 +273,9 @@ variables:
   separate_nearby: "{{ nearby_speakers_input | length > 0 }}"
   home_message: >-
     {%- if trigger.id in ['done_simple', 'done_recipe'] -%}
-      {%- if lang == 'ar' %}قهوتك جاهزة{% else %}Your coffee is ready{% endif -%}
+      {%- if lang == 'ar' %}{{ 'شايك جاهز' if tea else 'قهوتك جاهزة' }}{% else %}Your {{ drink }} is ready{% endif -%}
     {%- elif trigger.id == 'failed' -%}
-      {%- if lang == 'ar' %}تعذر تحضير قهوتك، {{ failure }}{% else %}Could not brew your coffee: {{ failure }}{% endif -%}
+      {%- if lang == 'ar' %}تعذر تحضير {{ drink_ar }}، {{ failure }}{% else %}Could not brew your {{ drink }}: {{ failure }}{% endif -%}
     {%- else -%}
       {{ message }}
     {%- endif -%}

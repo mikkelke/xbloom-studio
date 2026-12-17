@@ -43,3 +43,33 @@ def test_the_three_announcement_blueprints_are_bundled():
 
 def test_each_blueprint_has_its_own_notice():
     assert issue_id("xbloom/brew_announce.yaml") != issue_id("xbloom/live_control_announce.yaml")
+
+
+@pytest.mark.parametrize("event, expected", [
+    ("started", "Starting your {}"),
+    ("failed", "Could not brew your {}: the tank needs water"),
+    ("done_simple", "Your {} is ready"),
+    ("done_recipe", "Your {} is ready"),
+])
+@pytest.mark.parametrize("drink", ["coffee", "tea"])
+def test_brew_announcement(event, expected, drink):
+    from pathlib import Path
+
+    import yaml
+    from jinja2.nativetypes import NativeEnvironment
+
+    blueprint = Path(__file__).parents[3] / "custom_components/xbloom/blueprints/brew_announce.yaml"
+    variables = yaml.load(blueprint.read_text(), Loader=yaml.BaseLoader)["variables"]
+    data = {"reason": "no_water", "event_type": "brew_done"}
+    if drink == "tea":
+        data["is_tea"] = True
+    trigger = {"id": event}
+    if event.startswith("done"):
+        trigger["to_state"] = {"attributes": data}
+    else:
+        trigger["event"] = {"data": data}
+    context = dict(trigger=trigger, lang="en", announce_recipe=event == "done_recipe")
+    env = NativeEnvironment()
+    for key in ("recipe_name", "failure", "tea", "drink", "drink_ar", "message", "home_message"):
+        context[key] = env.from_string(variables[key]).render(context)
+    assert context["message"] == context["home_message"] == expected.format(drink)

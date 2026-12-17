@@ -384,7 +384,15 @@ async def test_a_tea_is_brewed_without_a_bag():
     assert await tool_xbloom._brews_tea(machine, {})
     assert await tool_xbloom._brews_tea(machine, {"name": "green TEA"})
     assert not await tool_xbloom._brews_tea(machine, {"name": "Daily"})
-    assert not await tool_xbloom._brews_tea(machine, {"share_url": "https://x"})
+
+
+@pytest.mark.parametrize("source", [{"share_url": "https://example.invalid/r"}, {"share_id": "id"}])
+async def test_bagless_link_requires_the_actual_shared_recipe_to_be_tea(source):
+    hass = FakeHass(responses={"start_brew": {"run_id": "r1"}},
+                    on_call=lambda h, svc: h.fire("xbloom_brew_started", {"run_id": "r1"}))
+    machine = tool_xbloom.Machine(hass, None, SimpleNamespace(store=None))
+    await ACTIONS["start_brew"].run(machine, source)
+    assert hass.calls == [("xbloom", "start_brew", {**source, "tea_only": True})]
 
 
 def test_a_restart_restoring_done_is_not_a_brew():

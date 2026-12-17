@@ -40,6 +40,7 @@ from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.util import dt as dt_util
 
 from .const import DOMAIN
+from .tea import is_tea
 from xbloom import spec
 from xbloom.ble import NOTIFY_LACK_OF_WATER, NOTIFY_MACHINE_INFO
 
@@ -382,6 +383,7 @@ class XBloomBrewStatusBleSensor(RestoreSensor, SensorEntity):
                 # A brew Home Assistant starts is a recipe brew wherever the
                 # machine was last seen — it closes any Connect session first.
                 self._on_module_screen = False
+            self._attr_extra_state_attributes = {}
             if phase == "started" and self._attr_native_value != "idle":
                 # Reset to idle at the start of a new brew so subscribers see
                 # the transition — covers a prior "done" as well as a stale
@@ -396,6 +398,12 @@ class XBloomBrewStatusBleSensor(RestoreSensor, SensorEntity):
                 self.async_write_ha_state()
 
         @callback
+        def _set_drink(event) -> None:
+            self._attr_extra_state_attributes = {"is_tea": True} if is_tea(event.data) else {}
+
+        self.async_on_remove(self.hass.bus.async_listen("xbloom_brew_started", _set_drink))
+
+        @callback
         def _on_completed(event) -> None:
             # The brew-completion contract is the arbiter of "the coffee is
             # ready", because CMD_ENJOY — the only thing this sensor used to
@@ -404,6 +412,7 @@ class XBloomBrewStatusBleSensor(RestoreSensor, SensorEntity):
             # made, so the sensor must say `done` rather than leave the
             # home-activity reconciliation's `idle` standing.
             if event.data.get("outcome") in ("confirmed", "presumed"):
+                _set_drink(event)
                 self._attr_native_value = "done"
                 self.async_write_ha_state()
 
@@ -736,6 +745,7 @@ class XBloomBrewEventBleEntity(EventEntity):
         self._brew_started_fired = False
         self._brew_done_fired = False
         self._last_recipe_name: str | None = None
+        self._tea = False
         # On a grinder, brewer or scale screen: see module_screen_after.
         self._on_module_screen = False
         # Faults currently asserted. The machine reports a fault for as long as
@@ -801,15 +811,21 @@ class XBloomBrewEventBleEntity(EventEntity):
                 self.async_write_ha_state()
 
             # Aggregate `brew_done` — RD_ENJOY
-            if cmd == CMD_ENJOY and not self._brew_done_fired:
-                self._brew_done_fired = True
-                self._trigger_event(
-                    "brew_done",
-                    {"recipe_name": self._last_recipe_name or ""},
-                )
-                self._last_recipe_name = None
-                self._brew_started_fired = False
-                self.async_write_ha_state()
+            if cmd == CMD_ENJOY:
+                _done(self._last_recipe_name, self._tea)
+
+        def _done(name: str | None, tea: bool) -> None:
+            if self._brew_done_fired:
+                return
+            self._brew_done_fired = True
+            attrs: dict[str, Any] = {"recipe_name": name or ""}
+            if tea:
+                attrs["is_tea"] = True
+            self._trigger_event("brew_done", attrs)
+            self._last_recipe_name = None
+            self._tea = False
+            self._brew_started_fired = False
+            self.async_write_ha_state()
 
         @callback
         def _on_completed(event) -> None:
@@ -821,19 +837,8 @@ class XBloomBrewEventBleEntity(EventEntity):
             #
             # The latch is what stops a `confirmed` completion from announcing
             # the same coffee a second time, ENJOY having already fired it.
-            if event.data.get("outcome") not in ("confirmed", "presumed"):
-                return
-            if self._brew_done_fired:
-                return
-            self._brew_done_fired = True
-            self._trigger_event(
-                "brew_done",
-                {"recipe_name": event.data.get("recipe_name")
-                 or self._last_recipe_name or ""},
-            )
-            self._last_recipe_name = None
-            self._brew_started_fired = False
-            self.async_write_ha_state()
+            if event.data.get("outcome") in ("confirmed", "presumed"):
+                _done(event.data.get("recipe_name") or self._last_recipe_name, is_tea(event.data))
 
         @callback
         def _release_water_latch(*_args) -> None:
@@ -850,6 +855,8 @@ class XBloomBrewEventBleEntity(EventEntity):
         def _on_lifecycle(phase: str) -> None:
             if phase == "ended":
                 _release_water_latch()
+                self._tea = False
+                self._last_recipe_name = None
             # Reset both latches at the start of each brew
             if phase == "started":
                 self._brew_started_fired = False
@@ -864,6 +871,7 @@ class XBloomBrewEventBleEntity(EventEntity):
             # selected recipe name, before any BLE traffic. Cache it so we
             # can attach it to brew_started / brew_done events.
             self._last_recipe_name = event.data.get("recipe_name", "")
+            self._tea = is_tea(event.data)
 
         eid = self._entry.entry_id
         self.async_on_remove(

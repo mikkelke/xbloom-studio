@@ -22,3 +22,7 @@ aiohttp>=3.9
 # coordinator.py imports cloud unconditionally. HA core ships it; without it
 # here, tests/conftest.py stubs it.
 cryptography>=42
+
+# Render the bundled announcement blueprint.
+Jinja2>=3.1
+PyYAML>=6

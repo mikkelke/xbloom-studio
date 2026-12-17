@@ -72,3 +72,15 @@ async def test_completion_after_reconciliation_still_sets_done():
     listeners["xbloom_brew_completed"](MagicMock(data={"outcome": "presumed"}))
 
     assert sensor._attr_native_value == "done"
+
+
+@pytest.mark.asyncio
+async def test_simple_announcement_knows_the_drink():
+    sensor, listeners = _make_sensor()
+    await sensor.async_added_to_hass()
+    listeners["xbloom_brew_started"](MagicMock(data={"cup_type": "4"}))
+    assert sensor._attr_extra_state_attributes["is_tea"] is True
+    listeners["xbloom_brew_completed"](MagicMock(data={"outcome": "presumed", "cup_type": 4}))
+    assert sensor._attr_extra_state_attributes["is_tea"] is True
+    listeners["xbloom_brew_started"](MagicMock(data={"cup_type": 2}))
+    assert "is_tea" not in sensor._attr_extra_state_attributes
