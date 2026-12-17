@@ -111,8 +111,11 @@ def wire_recipe(recipe: dict) -> dict:
     """
     if not is_tea(recipe):
         return recipe
-    sent = {**recipe, "grinder_size_enabled": GRINDER_OFF, "grinder_size": 0, "rpm": 0}
-    if validate_tea(recipe):
-        return sent
-    volumes = [int(p["volume_ml"]) for p in recipe["pours"]]
-    return {**sent, "dose_g": wire_dose(volumes, recipe["dose_g"])}
+    try:
+        dose = wire_dose([int(p["volume_ml"]) for p in recipe["pours"]], recipe["dose_g"])
+    except (KeyError, TypeError, ValueError):
+        dose = None
+    if dose is None:
+        raise ValueError(f"tea {recipe.get('name')!r}: pours cannot be sent at their volumes")
+    return {**recipe, "grinder_size_enabled": GRINDER_OFF, "grinder_size": 0, "rpm": 0,
+            "dose_g": dose}

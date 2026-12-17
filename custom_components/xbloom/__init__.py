@@ -673,6 +673,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: XBloomConfigEntry) -> bo
         # Already on the machine, over this connection: sending it again only
         # makes a start wait for a round trip the machine does not need.
         if brew_session["prepared"] == _prepared_key(session, recipe):
+            brew_session["prepared_brew"] = (recipe, recipe_name)
             _LOGGER.info("xbloom.prepare_brew: '%s' is already prepared", recipe_name)
             return None
         brew_session["prepared"] = None

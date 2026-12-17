@@ -240,3 +240,10 @@ async def test_async_add_keeps_the_id_of_the_recipe_it_replaces(store: XBloomRec
     await store.async_add({"name": "Green tea", "dose_g": 6})
     recipes = await store.async_load()
     assert len(recipes) == 1 and recipes[0]["id"] == first and recipes[0]["dose_g"] == 6
+
+
+async def test_async_add_gives_a_replaced_cloud_recipe_a_local_id(store: XBloomRecipeStore) -> None:
+    await store.async_replace({"id": "12345", "name": "Green tea"})
+    await store.async_add({"name": "Green tea", "dose_g": 6})
+    recipes = await store.async_load()
+    assert len(recipes) == 1 and recipes[0]["id"].startswith("local-")

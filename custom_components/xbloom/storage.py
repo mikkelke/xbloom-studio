@@ -76,7 +76,9 @@ class XBloomRecipeStore:
         )
         if not recipe.get("id"):
             kept = recipes[existing_idx].get("id") if existing_idx is not None else None
-            recipe = {**recipe, "id": kept or f"local-{uuid.uuid4().hex[:12]}"}
+            if not str(kept or "").startswith("local-"):
+                kept = f"local-{uuid.uuid4().hex[:12]}"
+            recipe = {**recipe, "id": kept}
         if existing_idx is not None:
             recipes[existing_idx] = recipe
             _LOGGER.info("xbloom store: replaced existing recipe %r", name)

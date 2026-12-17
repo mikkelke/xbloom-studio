@@ -107,11 +107,16 @@ def test_the_wire_dose_carries_every_volume_exactly(volumes):
     assert _gate_consistent_volumes([float(v) for v in volumes], dose)[0] == volumes
 
 
-def test_an_invalid_tea_still_runs_with_the_grinder_off():
-    bad = _tea(pour_count=3)
+def test_an_invalid_tea_still_runs_at_its_volumes_with_the_grinder_off():
+    bad = _tea(pour_count=3, grinder_size_enabled=1)
     sent = wire_recipe(bad)
     assert (sent["grinder_size_enabled"], sent["grinder_size"], sent["rpm"]) == (2, 0, 0)
-    assert sent["dose_g"] == bad["dose_g"] and sent["pours"] == bad["pours"]
+    assert sent["dose_g"] == 7 and sent["pours"] == bad["pours"]
+
+
+def test_a_tea_whose_pours_cannot_be_sent_is_refused():
+    with pytest.raises(ValueError):
+        wire_recipe(_tea(dose_g=None))
 
 
 def test_a_tea_with_an_endless_number_is_invalid():
