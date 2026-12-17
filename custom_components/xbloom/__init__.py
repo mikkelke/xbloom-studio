@@ -2062,14 +2062,17 @@ async def async_setup_entry(hass: HomeAssistant, entry: XBloomConfigEntry) -> bo
             return {"ok": False, "error": f"Invalid recipe_json: {err}"}
         if is_tea(recipe):
             errors = validate_tea(recipe)
-            recipe = {**recipe, "id": recipe.get("id") or f"local-{uuid.uuid4().hex[:12]}"}
+            recipe = {
+                **recipe, "name": str(recipe.get("name") or "").strip(),
+                "id": recipe.get("id") or f"local-{uuid.uuid4().hex[:12]}",
+            }
         else:
             recipe = normalize_recipe(recipe)
             errors = validate_recipe(recipe)
         if errors:
             _LOGGER.warning("xbloom.add_recipe: rejected — %s", errors)
             return {"ok": False, "error": _describe_errors(errors), "errors": errors}
-        name = recipe["name"] = recipe["name"].strip()
+        name = recipe["name"].strip()
         coordinator = entry.runtime_data.coordinator
         await coordinator.async_add_recipe(recipe)
         _LOGGER.info("xbloom.add_recipe: added '%s'", name)
@@ -2082,13 +2085,14 @@ async def async_setup_entry(hass: HomeAssistant, entry: XBloomConfigEntry) -> bo
             return {"ok": False, "error": f"Invalid recipe_json: {err}"}
         if is_tea(recipe):
             errors = validate_tea(recipe)
+            recipe = {**recipe, "name": str(recipe.get("name") or "").strip()}
         else:
             recipe = normalize_recipe(recipe)
             errors = validate_recipe(recipe)
         if errors:
             _LOGGER.warning("xbloom.update_recipe: rejected — %s", errors)
             return {"ok": False, "error": _describe_errors(errors), "errors": errors}
-        name = recipe["name"] = recipe["name"].strip()
+        name = recipe["name"].strip()
         coordinator = entry.runtime_data.coordinator
         await coordinator.async_replace_recipe(recipe)
         _LOGGER.info("xbloom.update_recipe: updated '%s'", name)

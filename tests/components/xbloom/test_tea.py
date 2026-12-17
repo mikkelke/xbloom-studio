@@ -186,6 +186,19 @@ async def test_update_recipe_saves_a_tea(mock_config_entry):
     coordinator.async_replace_recipe.assert_awaited_once()
 
 
+@pytest.mark.parametrize("service", ["add_recipe", "update_recipe"])
+async def test_only_a_tea_name_is_trimmed(mock_config_entry, service):
+    handlers, coordinator = await _handlers(mock_config_entry)
+    saved = (coordinator.async_add_recipe if service == "add_recipe"
+             else coordinator.async_replace_recipe)
+    await handlers[service](_add(recipe_json=json.dumps(_tea(id="local-1", name=" Black tea "))))
+    assert saved.await_args[0][-1]["name"] == "Black tea"
+    coffee = _tea(id="local-2", name=" Latte ", cup_type=1, dose_g=15, ratio="1:16",
+                  grinder_size_enabled=1, pours=[_pour(120, 93, 30), _pour(120, 93, 0)])
+    await handlers[service](_add(recipe_json=json.dumps(coffee)))
+    assert saved.await_args[0][-1]["name"] == " Latte "
+
+
 def test_a_tea_brew_is_logged_but_takes_no_coffee():
     from custom_components.xbloom.coffee_lab.inventory import Skip, decide_consumption
     from .test_coffee_lab_inventory import bag
