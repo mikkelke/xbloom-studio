@@ -116,7 +116,8 @@ def wire_recipe(recipe: dict) -> dict:
     if not is_tea(recipe):
         return recipe
     if errors := validate_tea(recipe):
-        raise ValueError(f"tea {recipe.get('name')!r} cannot be sent: {errors}")
+        problems = ", ".join(f"{field} {key}" for field, key in errors.items())
+        raise ValueError(f"tea {recipe.get('name')!r} cannot be sent: {problems}")
     return {
         **recipe, "grinder_size": 0, "rpm": 0,
         "dose_g": wire_dose([int(p["volume_ml"]) for p in recipe["pours"]], recipe["dose_g"]),

@@ -569,11 +569,11 @@ _TEA = dict(
 
 
 async def test_a_stopped_tea_used_no_coffee_and_keeps_the_bag():
-    class _Store:
-        async def async_get_bean(self, bean_id):
-            raise AssertionError("a tea must not look up the bag")
+    class _Bean:
+        name = "First bag"
 
-    lab = MagicMock(active_bean_id="bag-1", store=_Store())
+    lab = MagicMock(active_bean_id="bag-1")
+    lab.store.async_get_bean = AsyncMock(return_value=_Bean())
     kept: list[bool] = []
     with patch("custom_components.xbloom.GROUND_MIN_S", 0.0):
         told = await _ended_with([

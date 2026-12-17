@@ -681,7 +681,6 @@ async def async_setup_entry(hass: HomeAssistant, entry: XBloomConfigEntry) -> bo
         # Already on the machine, over this connection: sending it again only
         # makes a start wait for a round trip the machine does not need.
         if brew_session["prepared"] == _prepared_key(session, recipe):
-            brew_session["prepared_brew"] = (recipe, recipe_name)
             _LOGGER.info("xbloom.prepare_brew: '%s' is already prepared", recipe_name)
             return None
         brew_session["prepared"] = None
@@ -873,6 +872,18 @@ async def async_setup_entry(hass: HomeAssistant, entry: XBloomConfigEntry) -> bo
                 bool(data.get("notify_progress")),
             )
 
+        # Coffee Lab: the bag is fixed now, as the brew starts. Choosing another
+        # bag while it runs must not recharge this brew to it.
+        if (lab := entry.runtime_data.coffee_lab) is not None:
+            if data.get("unattributed"):
+                meta["unattributed"] = True
+            elif bean_id := data.get("bean_id") or lab.active_bean_id:
+                meta["bean_id"] = bean_id
+                try:
+                    meta["bean_name"] = (await lab.store.async_get_bean(bean_id)).name
+                except UnknownBean:
+                    pass
+
         def _fire_failed(reason: str, recipe_name: str | None, **extra) -> None:
             # A brew that cannot run must say so on the bus, not only in the
             # log: a caller waiting on the outcome otherwise cannot tell
@@ -891,12 +902,6 @@ async def async_setup_entry(hass: HomeAssistant, entry: XBloomConfigEntry) -> bo
             _fire_failed("not_configured", data.get("recipe_name"))
             return {"run_id": meta["run_id"]}
 
-        # Coffee Lab: the bag is fixed now, as the brew starts. Choosing another
-        # bag while it runs, or while a shared recipe loads, must not recharge
-        # this brew to it.
-        lab = entry.runtime_data.coffee_lab
-        bean_id = None if lab is None else data.get("bean_id") or lab.active_bean_id
-
         if adopted is not None:
             recipe, recipe_name = adopted
         else:
@@ -911,16 +916,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: XBloomConfigEntry) -> bo
             _fire_failed("invalid_recipe", recipe_name, error=str(err))
             return {"run_id": meta["run_id"]}
         tea = is_tea(recipe)
-
-        if not tea and lab is not None:
-            if data.get("unattributed"):
-                meta["unattributed"] = True
-            elif bean_id:
-                meta["bean_id"] = bean_id
-                try:
-                    meta["bean_name"] = (await lab.store.async_get_bean(bean_id)).name
-                except UnknownBean:
-                    pass
+        if tea:
+            for key in ("bean_id", "bean_name", "unattributed"):
+                meta.pop(key, None)
 
         # Set when the machine reports it has stopped brewing. This is the
         # signal that survives when RD_ENJOY does not.
@@ -1741,6 +1739,13 @@ async def async_setup_entry(hass: HomeAssistant, entry: XBloomConfigEntry) -> bo
         )
         if recipe is None:
             return
+        try:
+            wired = wire_recipe(recipe)
+        except ValueError as err:
+            raise HomeAssistantError(
+                translation_domain=DOMAIN, translation_key="recipe_not_prepared",
+                translation_placeholders={"reason": str(err)},
+            ) from err
 
         ble_name = _resolve_ble_name(entry)
         if not ble_name:
@@ -1754,12 +1759,13 @@ async def async_setup_entry(hass: HomeAssistant, entry: XBloomConfigEntry) -> bo
             raise _not_found(ble_name)
 
         try:
-            packet = packet_slot_write(slot_index, wire_recipe(recipe), scale_on=scale_on)
+            packet = packet_slot_write(slot_index, wired, scale_on=scale_on)
         except Exception as err:  # noqa: BLE001
-            raise HomeAssistantError(
-                translation_domain=DOMAIN, translation_key="recipe_not_prepared",
-                translation_placeholders={"reason": str(err) or type(err).__name__},
-            ) from err
+            _LOGGER.error(
+                "xbloom.write_slot: failed to encode slot packet for '%s': %s",
+                recipe_name, err,
+            )
+            return
 
         # While Connect holds the link the write goes over it: a second link
         # would tear the session down.
@@ -2063,7 +2069,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: XBloomConfigEntry) -> bo
         if errors:
             _LOGGER.warning("xbloom.add_recipe: rejected — %s", errors)
             return {"ok": False, "error": _describe_errors(errors), "errors": errors}
-        name = recipe["name"].strip()
+        name = recipe["name"] = recipe["name"].strip()
         coordinator = entry.runtime_data.coordinator
         await coordinator.async_add_recipe(recipe)
         _LOGGER.info("xbloom.add_recipe: added '%s'", name)
@@ -2082,10 +2088,11 @@ async def async_setup_entry(hass: HomeAssistant, entry: XBloomConfigEntry) -> bo
         if errors:
             _LOGGER.warning("xbloom.update_recipe: rejected — %s", errors)
             return {"ok": False, "error": _describe_errors(errors), "errors": errors}
+        name = recipe["name"] = recipe["name"].strip()
         coordinator = entry.runtime_data.coordinator
         await coordinator.async_replace_recipe(recipe)
-        _LOGGER.info("xbloom.update_recipe: updated '%s'", recipe.get("name"))
-        return {"ok": True, "name": recipe["name"].strip()}
+        _LOGGER.info("xbloom.update_recipe: updated '%s'", name)
+        return {"ok": True, "name": name}
 
     async def handle_save_scaled_recipe(call) -> dict:
         """Brew customizer 'Save as new recipe': scale the selected recipe by the
