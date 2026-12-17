@@ -19,7 +19,7 @@ from homeassistant.util import dt as dt_util
 from xbloom import spec
 
 from ..const import DOMAIN
-from .inventory import Deduct, Flag, Skip, decide_consumption, is_xpod
+from .inventory import Deduct, Flag, Skip, decide_consumption, is_tea_cup, is_xpod
 from .models import SELECTABLE, Bean, Brew, Review
 from .stats import DEFAULT_PERIOD, PERIODS, Report, earliest_needed, period_report
 from .store import (
@@ -311,8 +311,9 @@ class CoffeeLab:
                 run_id and await self.store.async_has_run(run_id)
             ):
                 result = Consumption("skipped", reason="already_counted")
-            elif unattributed or is_xpod(cup_type):
-                # No bag to put right: the coffee was in a pod, or came from none.
+            elif unattributed or is_xpod(cup_type) or is_tea_cup(cup_type):
+                # No bag to put right: the coffee was in a pod, came from none,
+                # or it was tea.
                 result = Consumption("skipped", reason="no_bag_used")
             else:
                 await self.store.async_create_brew(Brew(

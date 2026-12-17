@@ -28,6 +28,7 @@ from homeassistant.helpers import selector
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
 from .callbacks import target_problem
+from .tea import is_tea
 from .coffee_lab.notion import NotionClient, SetupProblem, async_find_or_create, page_id_from
 from .coffee_lab import actions as coffee_lab_actions
 from .coffee_lab.entities import bag_labels
@@ -838,7 +839,7 @@ class XBloomOptionsFlow(config_entries.OptionsFlow):
                 selector.SelectSelectorConfig(
                     # Labels from the spec; the display order (Omni first) is a
                     # UI choice, expressed as cup api ids.
-                    options=[spec.CUP_API_TO_LABEL[i] for i in (2, 1, 4, 3)],
+                    options=[spec.CUP_API_TO_LABEL[i] for i in (2, 1, 3)],
                     mode="dropdown",
                 )
             ),
@@ -1086,7 +1087,7 @@ class XBloomOptionsFlow(config_entries.OptionsFlow):
         # Pull the latest list on entry so cloud-side edits (e.g. from the phone)
         # are reflected — event-driven, not waiting on the background poll.
         await coordinator.async_refresh()
-        recipes: list[dict] = list(coordinator.data or [])
+        recipes: list[dict] = [r for r in coordinator.data or [] if not is_tea(r)]
         if not recipes:
             return self.async_abort(reason="no_recipes")
 

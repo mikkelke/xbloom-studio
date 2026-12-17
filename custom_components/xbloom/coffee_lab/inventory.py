@@ -56,16 +56,25 @@ class Flag:
 Decision = Deduct | Skip | Flag
 
 
+def _cup_is(cup_type: Any, label: str) -> bool:
+    try:
+        api = int(cup_type)
+    except (TypeError, ValueError):
+        return False
+    return spec.CUP_API_TO_LABEL.get(api, "").lower() == label
+
+
 def is_xpod(cup_type: Any) -> bool:
     """Whether the coffee came sealed in a pod rather than out of a bag.
 
     Read from `spec`'s cup vocabulary, not a remembered number.
     """
-    try:
-        api = int(cup_type)
-    except (TypeError, ValueError):
-        return False
-    return spec.CUP_API_TO_LABEL.get(api, "").lower() == "xpod"
+    return _cup_is(cup_type, "xpod")
+
+
+def is_tea_cup(cup_type: Any) -> bool:
+    """Whether the brew was tea through the tea insert: no coffee at all."""
+    return _cup_is(cup_type, "tea")
 
 
 def decide_consumption(
@@ -86,6 +95,8 @@ def decide_consumption(
     # that was never going to take from one.
     if is_xpod(cup_type):
         return Skip("xpod", record_brew=True)
+    if is_tea_cup(cup_type):
+        return Skip("tea", record_brew=True)
 
     # Said at the start to come from no bag. Recorded, and never flagged as a
     # brew whose bag was forgotten.

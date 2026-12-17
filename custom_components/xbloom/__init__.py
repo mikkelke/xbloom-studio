@@ -583,6 +583,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: XBloomConfigEntry) -> bo
         if recipe is None:
             return None, recipe_name, None
         saved = recipe
+        if is_tea(recipe):
+            return recipe, recipe_name, saved
 
         # Per-brew grinder override — does NOT modify the stored recipe.
         # Grinder choice: an explicit use_preground wins; otherwise fall back to
@@ -1732,7 +1734,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: XBloomConfigEntry) -> bo
             raise _not_found(ble_name)
 
         try:
-            packet = packet_slot_write(slot_index, recipe, scale_on=scale_on)
+            packet = packet_slot_write(slot_index, wire_recipe(recipe), scale_on=scale_on)
         except Exception as err:  # noqa: BLE001
             _LOGGER.error(
                 "xbloom.write_slot: failed to encode slot packet for '%s': %s",
@@ -1996,6 +1998,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: XBloomConfigEntry) -> bo
             fields["pours"] = pours
 
         result = recipe_build.build(fields, apply_brew_defaults=apply_defaults)
+        if is_tea(result.recipe):
+            return {"ok": False, "error": "Tea recipes are added with xbloom.add_recipe"}
         payload: dict = {
             "ok": result.ok,
             "recipe": result.recipe,
@@ -2079,6 +2083,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: XBloomConfigEntry) -> bo
         )
         if recipe is None:
             return {"ok": False, "error": "recipe not found"}
+        if is_tea(recipe):
+            return {"ok": False, "error": "Tea recipes cannot be rescaled"}
         scaled = scale_recipe(
             recipe,
             dose_g=float(call.data["dose"]),

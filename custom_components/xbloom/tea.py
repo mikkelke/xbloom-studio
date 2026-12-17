@@ -10,6 +10,7 @@ from __future__ import annotations
 import math
 
 from xbloom import spec
+from xbloom.ble import _gate_consistent_volumes
 
 TEA_CUP = 4
 GRINDER_OFF = 2
@@ -17,17 +18,31 @@ MAX_PAUSE_S = 120
 # The recipe frame carries dose x ratio as one byte of ratio x 10; past
 # 25.5 the library scales the pours down to fit it.
 MAX_WIRE_RATIO = 25.5
-
-
-def is_tea(recipe: dict) -> bool:
-    try:
-        return int(recipe.get("cup_type")) == TEA_CUP
-    except (TypeError, ValueError):
-        return False
+MAX_WIRE_DOSE = 255
+# The brew watchdog gives up after 600 s.
+MAX_BREW_S = 480
 
 
 def _number(value) -> bool:
     return isinstance(value, (int, float)) and not isinstance(value, bool)
+
+
+def _int(value) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
+def is_tea(recipe) -> bool:
+    return isinstance(recipe, dict) and _int(recipe.get("cup_type")) and recipe["cup_type"] == TEA_CUP
+
+
+def wire_dose(volumes: list[int], dose: float) -> int | None:
+    """The smallest dose >= the recipe's that carries these volumes unchanged."""
+    total = sum(volumes)
+    start = max(1, round(dose), math.ceil(total / MAX_WIRE_RATIO))
+    for d in range(start, MAX_WIRE_DOSE + 1):
+        if _gate_consistent_volumes([float(v) for v in volumes], d)[0] == volumes:
+            return d
+    return None
 
 
 def validate_tea(recipe: dict) -> dict[str, str]:
@@ -36,15 +51,18 @@ def validate_tea(recipe: dict) -> dict[str, str]:
     name = recipe.get("name")
     if not isinstance(name, str) or not name.strip():
         errors["name"] = "name_required"
-    if not spec.CUP_DOSE[TEA_CUP].contains(recipe.get("dose_g")):
+    dose = recipe.get("dose_g")
+    if not _number(dose) or dose <= 0 or not spec.CUP_DOSE[TEA_CUP].contains(dose):
         errors["dose_g"] = "dose_out_of_range_for_cup"
     if recipe.get("grinder_size_enabled") != GRINDER_OFF:
         errors["grinder_size_enabled"] = "tea_grinder_must_be_off"
     pours = recipe.get("pours")
+    count = recipe.get("pour_count", len(pours) if isinstance(pours, list) else None)
     if (
         not isinstance(pours, list)
         or not spec.field("pour_count").contains(len(pours))
-        or recipe.get("pour_count", len(pours)) != len(pours)
+        or not _int(count)
+        or count != len(pours)
     ):
         errors["pour_count"] = "pour_count_mismatch"
         return errors
@@ -53,17 +71,33 @@ def validate_tea(recipe: dict) -> dict[str, str]:
             errors[f"pours.{i}"] = "pour_invalid"
             continue
         volume = p.get("volume_ml")
-        if not _number(volume) or volume <= 0 or not spec.field("pour_volume_ml").contains(volume):
+        if (
+            not _number(volume)
+            or volume <= 0
+            or volume != int(volume)
+            or not spec.field("pour_volume_ml").contains(volume)
+        ):
             errors[f"pours.{i}.volume_ml"] = "volume_out_of_range"
-        if not spec.field("pour_temperature_c").contains(p.get("temperature_c")):
+        temperature = p.get("temperature_c")
+        if not _number(temperature) or not spec.field("pour_temperature_c").contains(temperature):
             errors[f"pours.{i}.temperature_c"] = "temp_out_of_range"
-        if not spec.field("pour_flow_rate").contains(p.get("flow_rate")):
+        flow = p.get("flow_rate")
+        if not _number(flow) or flow <= 0 or not spec.field("pour_flow_rate").contains(flow):
             errors[f"pours.{i}.flow_rate"] = "flow_out_of_range"
         pause = p.get("pause_s")
-        if not isinstance(pause, int) or isinstance(pause, bool) or not 0 <= pause <= MAX_PAUSE_S:
+        if not _int(pause) or not 0 <= pause <= MAX_PAUSE_S:
             errors[f"pours.{i}.pause_s"] = "pause_out_of_range"
-        if p.get("pattern") not in spec.VALID_PATTERN_APIS:
+        pattern = p.get("pattern")
+        if not _int(pattern) or pattern not in spec.VALID_PATTERN_APIS:
             errors[f"pours.{i}.pattern"] = "pattern_invalid"
+    if errors:
+        return errors
+    volumes = [int(p["volume_ml"]) for p in pours]
+    if wire_dose(volumes, dose) is None:
+        errors["pours"] = "tea_water_not_encodable"
+    seconds = sum(p["pause_s"] + p["volume_ml"] / p["flow_rate"] for p in pours)
+    if seconds > MAX_BREW_S:
+        errors["pours"] = "tea_brew_too_long"
     return errors
 
 
@@ -71,17 +105,15 @@ def wire_recipe(recipe: dict) -> dict:
     """The recipe as sent to the machine.
 
     A tea's water is often more than 25.5 x its leaves, which the recipe frame
-    cannot carry; the dose sent is raised until it can, so every pour keeps
-    its volume. With the grinder off the dose grinds nothing.
+    cannot carry; the dose sent is raised until the frame carries every pour
+    at its exact volume. With the grinder off the dose grinds nothing.
     """
-    if not is_tea(recipe) or recipe.get("grinder_size_enabled") != GRINDER_OFF:
+    if not is_tea(recipe) or validate_tea(recipe):
         return recipe
-    dose = recipe.get("dose_g")
-    if not _number(dose) or dose <= 0:
-        return recipe
-    total = sum(
-        float(p.get("volume_ml") or 0) for p in recipe.get("pours") or [] if isinstance(p, dict)
-    )
-    if total / round(dose) <= MAX_WIRE_RATIO:
-        return recipe
-    return {**recipe, "dose_g": math.ceil(total / MAX_WIRE_RATIO)}
+    volumes = [int(p["volume_ml"]) for p in recipe["pours"]]
+    return {
+        **recipe,
+        "dose_g": wire_dose(volumes, recipe["dose_g"]),
+        "grinder_size": 0,
+        "rpm": 0,
+    }

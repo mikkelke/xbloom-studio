@@ -9,18 +9,18 @@ from .test_build_recipe_service import _handlers
 
 from xbloom.ble import build_brew_frames  # noqa: E402
 
-from custom_components.xbloom.tea import is_tea, validate_tea, wire_recipe  # noqa: E402
+from custom_components.xbloom.tea import is_tea, validate_tea, wire_dose, wire_recipe  # noqa: E402
 
 
 def _pour(volume, temp, pause):
     return {"volume_ml": volume, "temperature_c": temp, "pattern": 3, "flow_rate": 3.5,
-            "pause_s": pause, "agitation_before": False, "agitation_after": False}
+            "pause_s": pause, "agitate_before": 2, "agitate_after": 2}
 
 
 def _tea(**kw):
     recipe = {
         "name": "Black tea", "cup_type": 4, "dose_g": 5, "ratio": 34,
-        "grinder_size_enabled": 2, "grind_size": 50, "rpm": 100,
+        "grinder_size_enabled": 2, "grind_size": 50, "grinder_size": 50, "rpm": 100,
         "pours": [_pour(85, 98, 90), _pour(85, 98, 90)], "pour_count": 2,
     }
     recipe.update(kw)
@@ -49,15 +49,31 @@ def test_the_shipped_teas_are_valid(pours):
     ({"pours": [_pour(85, 99, 90)], "pour_count": 1}, "pours.0.temperature_c"),
     ({"pours": [_pour(85, 98, 121)], "pour_count": 1}, "pours.0.pause_s"),
     ({"pours": [{**_pour(85, 98, 90), "pattern": 99}], "pour_count": 1}, "pours.0.pattern"),
+    ({"pours": [_pour(85.5, 98, 90)], "pour_count": 1}, "pours.0.volume_ml"),
+    ({"pours": [_pour(True, 98, 90)], "pour_count": 1}, "pours.0.volume_ml"),
+    ({"pours": [_pour("85", 98, 90)], "pour_count": 1}, "pours.0.volume_ml"),
+    ({"pours": [_pour(85, 98, 1.5)], "pour_count": 1}, "pours.0.pause_s"),
+    ({"pours": [{**_pour(85, 98, 90), "flow_rate": 0}], "pour_count": 1}, "pours.0.flow_rate"),
+    ({"pours": ["x"], "pour_count": 1}, "pours.0"),
+    ({"dose_g": True}, "dose_g"),
+    ({"grinder_size_enabled": True}, "grinder_size_enabled"),
 ])
 def test_a_bad_field_is_named(change, field):
     assert field in validate_tea(_tea(**change))
 
 
+def test_a_brew_longer_than_the_machine_allows_is_refused():
+    pours = [_pour(200, 98, 120) for _ in range(9)]
+    assert validate_tea(_tea(pours=pours, pour_count=9)) == {"pours": "tea_brew_too_long"}
+
+
 def test_only_cup_type_4_is_tea():
     assert is_tea(_tea())
     assert not is_tea(_tea(cup_type=1))
+    assert not is_tea(_tea(cup_type="4"))
+    assert not is_tea(_tea(cup_type=True))
     assert not is_tea({})
+    assert not is_tea(None)
 
 
 def test_the_sent_dose_rises_until_the_frame_carries_all_the_water():
@@ -77,9 +93,23 @@ def test_every_pour_keeps_its_volume_on_the_wire():
     assert bytes([85, 98]) in b"".join(kept[1:4])
 
 
-def test_a_tea_that_fits_is_sent_as_is():
-    recipe = _tea(dose_g=7)
-    assert wire_recipe(recipe) is recipe
+def test_a_tea_is_sent_with_the_grinder_zeroed():
+    sent = wire_recipe(_tea(pours=[_pour(40, 98, 90), _pour(40, 98, 90)]))
+    assert (sent["dose_g"], sent["grinder_size"], sent["rpm"]) == (5, 0, 0)
+    assert sent["grinder_size_enabled"] == 2
+
+
+@pytest.mark.parametrize("volumes", [[85, 85], [171], [90, 80], [240] * 9, [1, 255]])
+def test_the_wire_dose_carries_every_volume_exactly(volumes):
+    from xbloom.ble import _gate_consistent_volumes
+    dose = wire_dose(volumes, 5)
+    assert dose is not None
+    assert _gate_consistent_volumes([float(v) for v in volumes], dose)[0] == volumes
+
+
+def test_an_invalid_tea_is_sent_unchanged():
+    bad = _tea(pour_count=3)
+    assert wire_recipe(bad) is bad
 
 
 def test_coffee_is_sent_as_is():
@@ -115,3 +145,105 @@ async def test_update_recipe_saves_a_tea(mock_config_entry):
     result = await handlers["update_recipe"](_add(recipe_json=json.dumps(_tea(id="local-1"))))
     assert result["ok"] is True
     coordinator.async_replace_recipe.assert_awaited_once()
+
+
+def test_a_tea_brew_is_logged_but_takes_no_coffee():
+    from custom_components.xbloom.coffee_lab.inventory import Skip, decide_consumption
+    from .test_coffee_lab_inventory import bag
+
+    decision = decide_consumption(bean=bag(), grams=5, cup_type=4)
+    assert decision == Skip("tea", record_brew=True)
+
+
+async def test_build_recipe_refuses_a_tea(mock_config_entry):
+    handlers, coordinator = await _handlers(mock_config_entry)
+    result = await handlers["build_recipe"](_add(
+        name="Tea", dose=5.0, ratio="1:34", cup_type=4, save=False, apply_brew_defaults=True,
+        pours_json=json.dumps(_tea()["pours"])))
+    assert result["ok"] is False and "add_recipe" in result["error"]
+    coordinator.async_add_recipe.assert_not_called()
+
+
+async def test_a_tea_cannot_be_saved_rescaled(mock_config_entry):
+    handlers, coordinator = await _handlers(mock_config_entry)
+    coordinator.data = [_tea()]
+    result = await handlers["save_scaled_recipe"](_add(
+        new_name="Strong tea", recipe_name="Black tea", dose=7, ratio=20, grind_size=40))
+    assert result == {"ok": False, "error": "Tea recipes cannot be rescaled"}
+    coordinator.async_add_recipe.assert_not_called()
+
+
+async def test_edit_recipe_offers_no_tea():
+    from .test_options_flow import _make_flow
+
+    flow, _ = _make_flow(recipes=[_tea(id="local-1")])
+    result = await flow.async_step_edit_recipe()
+    assert result["type"] == "abort" and result["reason"] == "no_recipes"
+
+
+async def test_start_brew_sends_the_tea_as_stored_with_the_grinder_zeroed():
+    from unittest.mock import AsyncMock, patch
+
+    from . import test_brew_completion_contract as bc
+
+    sent = []
+
+    class _RecordingBle(bc._FakeBle):
+        async def brew(self, recipe):
+            sent.append(recipe)
+
+    tea = _tea(name="Test Recipe One")
+    hass = bc._make_hass()
+    plain_get = hass.states.get
+
+    def _get(entity_id):
+        if entity_id == "switch.xbloom_studio_use_grinder":
+            return MagicMock(state="off")
+        return plain_get(entity_id)
+
+    hass.states.get = _get
+    entry = bc._Entry()
+    coord = MagicMock()
+    coord.data = [tea]
+    coord.async_config_entry_first_refresh = AsyncMock()
+    with patch("custom_components.xbloom.XBloomCoordinator", return_value=coord), \
+         patch("custom_components.xbloom.XBloomClient", AsyncMock()):
+        await bc.async_setup_entry(hass, entry)
+    handlers = {c.args[1]: c.args[2] for c in hass.services.async_register.call_args_list}
+
+    with patch("custom_components.xbloom._resolve_ble_device",
+               AsyncMock(return_value=MagicMock(address="AA:BB:CC:DD:EE:FF"))), \
+         patch("xbloom.ble.XBloomBleClient", _RecordingBle):
+        await handlers["start_brew"](MagicMock(data={"dose": 20, "ratio": 15}))
+        await entry.tasks[0]
+
+    assert len(sent) == 1
+    wire = sent[0]
+    assert (wire["dose_g"], wire["grinder_size"], wire["rpm"]) == (wire_dose([85, 85], 5), 0, 0) == (7, 0, 0)
+    assert wire["grinder_size_enabled"] == 2
+    assert wire["pours"] == tea["pours"]
+
+
+async def test_write_slot_stores_the_tea_with_the_grinder_zeroed():
+    from unittest.mock import patch
+
+    import xbloom.ble as xble
+
+    from . import test_brew_completion_contract as bc
+    from . import test_held_session as hs
+
+    written = []
+    real = xble.packet_slot_write
+
+    def _record(slot, recipe, **kw):
+        written.append(recipe)
+        return real(slot, recipe, **kw)
+
+    session = hs._Session()
+    with patch.object(bc, "_RECIPE", _tea(name="Test Recipe One")):
+        _, _, handlers = await hs._handlers_with(session)
+    with hs._machine_in_range(), patch("xbloom.ble.packet_slot_write", _record):
+        await handlers["write_slot"](MagicMock(data={"slot": "A", "recipe_name": "Test Recipe One"}))
+    assert session.sent == ["write_slot"]
+    assert len(written) == 1
+    assert (written[0]["dose_g"], written[0]["grinder_size"], written[0]["rpm"]) == (7, 0, 0)
